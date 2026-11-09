@@ -272,10 +272,18 @@ header .iconbtn[aria-expanded=true]{border-color:var(--accent);background:rgba(v
 .sp-thumb-preview:hover{border-color:var(--accent)}
 .sp-thumb-preview[aria-pressed=true]{border:2px solid var(--accent);box-shadow:0 0 0 1px var(--accent)}
 .sp-thumb-preview[aria-pressed=true]::after{content:'✓';position:absolute;top:7px;right:7px;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--accent);color:var(--text);font-size:15px;font-weight:700}
-.sp-thumb-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.sp-thumb-del,.sp-thumb-dl{position:static;width:auto;height:30px;display:flex;align-items:center;justify-content:center;padding:0;border:1px solid var(--line);border-radius:5px;background:rgba(var(--panel-2-rgb),.6);color:var(--text)}
+.sp-thumb-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.sp-thumb-del,.sp-thumb-dl,.sp-thumb-send{position:static;width:auto;height:30px;display:flex;align-items:center;justify-content:center;padding:0;border:1px solid var(--line);border-radius:5px;background:rgba(var(--panel-2-rgb),.6);color:var(--text)}
 .sp-thumb-del:hover{border-color:var(--bad);color:var(--bad);background:rgba(var(--panel-2-rgb),.6)}
 .sp-thumb-dl:hover{border-color:var(--accent);background:rgba(var(--panel-2-rgb),.9)}
+/* Send to the DeepSeek Harness: a wallpaper that is waiting to be picked up
+   wears the accent; an in-flight send is dimmed and inert. */
+.sp-thumb-send:hover{border-color:var(--accent);background:rgba(var(--panel-2-rgb),.9)}
+.sp-thumb-send[aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:color-mix(in srgb,var(--accent) 18%,transparent)}
+.sp-thumb-send[disabled]{opacity:.5}
+/* The slot-level send sits in the gallery head, right after the count. */
+.sp-send-slot{flex:none;align-self:center;padding:5px 10px;font-size:12px}
+.sp-gallery-head .sp-thumbs-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sp-ap-gallery .sp-drop{flex-direction:column;flex-wrap:nowrap;justify-content:center;gap:12px;margin:0;padding:18px 10px;min-height:150px;border-color:var(--muted);border-radius:7px;font-size:12px}
 .sp-ap-gallery .sp-drop.over{border-color:var(--accent)}
 .sp-ap-gallery .sp-thumb{display:none}
@@ -361,7 +369,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[t
 
 @media (min-width:1440px) and (min-aspect-ratio:4/3){:root{--page-width:min(880px,calc(50vw - 48px))}body::before{background:linear-gradient(90deg,rgba(8,14,22,.4) 0%,rgba(8,14,22,.2) 44%,transparent 52%)}}
 @media (max-width:599px){:root{--page-margin:12px;--page-width:calc(100vw - 24px)}header{padding:14px 16px}#pageContent{padding:16px}.sp-panel,.sp-panel.appearance-panel,.sp-panel.activity-panel{width:calc(100vw - 24px);max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);padding:0 14px 14px}.sp-panel-head{margin-left:-14px;margin-right:-14px;padding-left:14px;padding-right:14px}.title{font-size:18px}.slot-btn{max-width:200px}.slot-menu{max-width:calc(var(--page-width) - 32px)}}
-@media (pointer:coarse){button,.ctlbtn,.btn,.seg-btn{min-height:44px;min-width:44px}.sp-posgrid{grid-template-columns:repeat(3,44px)}.sp-pos{width:44px;height:44px}input,select{font-size:16px!important}.sp-thumb-del,.sp-thumb-dl{width:auto;height:44px}.sp-position-controls{gap:12px}}
+@media (pointer:coarse){button,.ctlbtn,.btn,.seg-btn{min-height:44px;min-width:44px}.sp-posgrid{grid-template-columns:repeat(3,44px)}.sp-pos{width:44px;height:44px}input,select{font-size:16px!important}.sp-thumb-del,.sp-thumb-dl,.sp-thumb-send{width:auto;height:44px}.sp-position-controls{gap:12px}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 /* Compact mode keeps metrics fixed and lets only the linked services scroll.
    The header keeps the wallpaper slot picker and shuffle button (same place as
@@ -544,8 +552,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[t
   </section>
   <section class="sp-ap-gallery" aria-labelledby="spThumbsLabel">
     <div class="sp-gallery-head">
-      <span id="spThumbsLabel" class="sp-thumbs-label" title="The wallpapers in this slot — this browser shows one at random on every refresh, on every slot switch, and on the Rotate timer when it is on. Click one to show it now (until the next roll); the download button saves its original image file; the trash button removes just that wallpaper.">Wallpapers in this slot</span>
+      <span id="spThumbsLabel" class="sp-thumbs-label" title="The wallpapers in this slot — this browser shows one at random on every refresh, on every slot switch, and on the Rotate timer when it is on. Click one to show it now (until the next roll); the send button queues it for the DeepSeek Harness; the download button saves its original image file; the trash button removes just that wallpaper.">Wallpapers in this slot</span>
       <span id="spThumbsCount" class="sp-gallery-count"></span>
+      <button id="spSendSlot" class="btn sp-send-slot" type="button" title="Queue every wallpaper in this slot for the DeepSeek Harness — its appearance plugin picks them up in order, and each one leaves this list once it has been taken">Send slot to Harness</button>
     </div>
     <div class="sp-gallery-grid">
     <div id="spThumbsEmpty" class="sp-gallery-empty">No wallpapers in this slot yet &mdash; upload images or a .zip to add some.</div>
@@ -1619,6 +1628,7 @@ let refreshActivity = () => {};
     thumbsWrap: $id('spThumbsWrap'),
     thumbs: $id('spThumbs'),
     thumbsCount: $id('spThumbsCount'),
+    sendSlot: $id('spSendSlot'),
     thumbsEmpty: $id('spThumbsEmpty'),
     opacity: $id('spOpacity'), opacityOut: $id('spOpacityOut'),
     blur: $id('spBlur'), blurOut: $id('spBlurOut'),
@@ -2604,10 +2614,111 @@ let refreshActivity = () => {};
 
   /* ---- gallery: one tile per wallpaper of the active slot. Click a tile
          to show it (deliberate pick until the next roll); × removes just
-         that wallpaper; the download button saves its original stored
+         that wallpaper; the send button queues it for the DeepSeek Harness;
+         the download button saves its original stored
          image. The tiles are hidden (and an empty note shown) while the
          slot is empty. ---- */
   const DOWNLOAD_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="5" y1="20" x2="19" y2="20"></line></svg>';
+  const SEND_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12 20 4l-8 16-2-6z"></path></svg>';
+
+  /* One tile's send button: pressed while the wallpaper sits in the export
+     queue, so "already on its way" is visible without opening anything. */
+  function paintSendState(button, id) {
+    const queued = exportQueued.has(id);
+    const label = queued
+      ? 'Queued for the DeepSeek Harness — waiting for it to pick this up'
+      : 'Send this wallpaper to the DeepSeek Harness';
+    button.setAttribute('aria-pressed', String(queued));
+    button.title = label;
+    button.setAttribute('aria-label', label);
+  }
+
+  /* ---- send to the DeepSeek Harness -------------------------------------
+     The Harness renders its wallpaper through the dsh-ui-appearance plugin,
+     which keeps the image in that browser's own storage — so a "send" cannot
+     push a file across the network. It queues the wallpaper here
+     (/api/appearance/export) and the Harness plugin polls, imports and acks.
+     Nothing has to be open on either side: the entry waits (bounded by the
+     server's queue caps) and leaves this list the moment it has been taken. */
+  const EXPORT_URL = '/api/appearance/export';
+  const EXPORT_POLL_MS = 5000;
+  // Watching is about the pickup, not a habit: polling stops when nothing is
+  // queued, and after this many polls, so a Harness that is down does not
+  // leave a browser watching forever. Reopening the panel looks again.
+  const EXPORT_POLL_LIMIT = 120;
+  const exportQueued = new Set();
+  let exportTimer = 0;
+  let exportPolls = 0;
+
+  /* Repaint every tile's send button from the queue, then keep watching only
+     while something is genuinely on its way. */
+  function paintExportQueue(queued) {
+    exportQueued.clear();
+    for (const entry of Array.isArray(queued) ? queued : []) exportQueued.add(entry.id);
+    renderSlotThumbs();
+    scheduleExportPoll();
+  }
+
+  function scheduleExportPoll() {
+    clearTimeout(exportTimer);
+    exportTimer = 0;
+    if (!panelOpen() || !exportQueued.size) { exportPolls = 0; return; }
+    if (exportPolls >= EXPORT_POLL_LIMIT) return;
+    exportTimer = setTimeout(() => { exportPolls += 1; refreshExportQueue(); }, EXPORT_POLL_MS);
+  }
+
+  /* Every export mutation answers with the resulting queue, so the buttons
+     repaint from the response that confirmed the write. */
+  function postExport(body) {
+    return fetch(EXPORT_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }).then((r) => r.json().then((data) => ({ ok: r.ok, data })).catch(() => ({ ok: false, data: null })))
+      .then(({ ok, data }) => {
+        if (!ok || !data || data.ok !== true) {
+          throw new Error((data && data.error) || 'the export queue is unreachable');
+        }
+        paintExportQueue(data.queued);
+        return data;
+      });
+  }
+
+  function sendWallpaper(id) {
+    setStatus('Sending this wallpaper to the DeepSeek Harness…');
+    postExport({ id })
+      .then(() => setStatus('Queued for the DeepSeek Harness — it picks this up automatically.'))
+      .catch((e) => setStatus(e && e.message ? e.message : 'send failed'));
+  }
+
+  function sendActiveSlot() {
+    const slot = activeSlot(settings);
+    if (!slot) return;
+    setStatus('Sending this slot to the DeepSeek Harness…');
+    postExport({ slotId: slot.id })
+      .then((data) => setStatus('Queued ' + data.accepted + ' wallpaper' +
+        (data.accepted === 1 ? '' : 's') + ' for the DeepSeek Harness.'))
+      .catch((e) => setStatus(e && e.message ? e.message : 'send failed'));
+  }
+
+  function refreshExportQueue() {
+    fetch(EXPORT_URL, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((data) => {
+      if (data && data.ok) paintExportQueue(data.queued);
+    }).catch(() => {});
+  }
+
+  /* Queue state only matters while the panel is open, and the queue is shared
+     with every other viewer of this portal — so it is read, never cached. */
+  function syncExportPolling(open) {
+    clearTimeout(exportTimer);
+    exportTimer = 0;
+    exportPolls = 0;
+    if (!open) {
+      if (exportQueued.size) { exportQueued.clear(); renderSlotThumbs(); }
+      return;
+    }
+    refreshExportQueue();
+  }
 
   function previewFailed(img) {
     // Keep the tile selectable, with a placeholder, without decoding an original.
@@ -2623,6 +2734,7 @@ let refreshActivity = () => {};
     els.thumbsEmpty.classList.toggle('hidden', list.length !== 0);
     const count = list.length === 0 ? '' : list.length === 1 ? '1 wallpaper' : list.length + ' wallpapers';
     if (els.thumbsCount.textContent !== count) els.thumbsCount.textContent = count;
+    els.sendSlot.disabled = list.length === 0;
     for (const [id, entry] of thumbNodes) {
       if (!ids.has(id)) {
         els.thumbs.removeChild(entry.item);
@@ -2655,6 +2767,14 @@ let refreshActivity = () => {};
         });
         preview.appendChild(img);
         item.appendChild(preview);
+        const send = document.createElement('button');
+        send.type = 'button';
+        send.className = 'sp-thumb-send';
+        send.innerHTML = SEND_ICON;
+        send.addEventListener('click', (e) => {
+          e.stopPropagation();
+          sendWallpaper(w.id);
+        });
         // A real link preserves keyboard focus,
         // middle-click and "Save link as" work too. The empty download
         // attribute lets the server's Content-Disposition name the file.
@@ -2669,13 +2789,15 @@ let refreshActivity = () => {};
         dl.addEventListener('click', (e) => e.stopPropagation());
         const actions = document.createElement('div');
         actions.className = 'sp-thumb-actions';
+        actions.appendChild(send);
         actions.appendChild(dl);
         actions.appendChild(del);
         item.appendChild(actions);
-        entry = { item, img, preview };
+        entry = { item, img, preview, send };
         thumbNodes.set(w.id, entry);
       }
       entry.item.classList.toggle('current', w.id === displayedId);
+      paintSendState(entry.send, w.id);
       entry.preview.setAttribute('aria-pressed', String(w.id === displayedId));
       entry.preview.setAttribute('aria-label', 'Show wallpaper ' + (index + 1));
       if (els.thumbs.children[index] !== entry.item)
@@ -2797,6 +2919,8 @@ let refreshActivity = () => {};
     if (open) { syncWallpaper(); renderSlotThumbs(); }
     // Rotation holds while the panel is open; closing it starts a fresh interval.
     syncRotation(!open);
+    // The export queue is only worth watching while its buttons are on screen.
+    syncExportPolling(open);
   };
   els.thumb.addEventListener('error', () => previewFailed(els.thumb));
 
@@ -3208,6 +3332,7 @@ let refreshActivity = () => {};
   });
 
   els.upload.addEventListener('click', () => els.file.click());
+  els.sendSlot.addEventListener('click', sendActiveSlot);
   els.file.addEventListener('change', () => {
     handleFiles(els.file.files);
     els.file.value = '';   // reset so the same files can be picked again

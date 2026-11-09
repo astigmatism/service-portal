@@ -94,6 +94,8 @@ on every request. No reconfiguration, no restart for discovery.
 | `/api/appearance/wallpapers/<id>` | One wallpaper: `GET` → stream its original stored bytes (404 if unknown; private cache with ETag revalidation); `GET ?download=1` → the same bytes as an attachment (`Content-Disposition: attachment`) named `<slot name or "Slot N"> NN.<ext>` — NN is its position in the slot, the extension follows its stored type · `PUT` → update its meta (`imageDark`, `accent`, `accentTouched`) · `DELETE` → remove it from its slot — a drained slot is removed too and the active pointer moves to the previous slot (mutations: `no-store`) |
 | `/api/appearance/wallpapers/<id>/thumbnail` | `GET` → WebP preview within 640 × 640 pixels, generated on demand and cached on disk; private cache with ETag revalidation; 404 for unknown images, 422 if a preview cannot be decoded |
 | `/api/appearance/background` | Legacy single-wallpaper endpoint, kept working: it always addresses the *first wallpaper of the active slot* — `GET` → stream its bytes (404 if none; private cache with ETag revalidation) · `POST` → replace it in place, or create it · `DELETE` → remove it (mutations: `no-store`) |
+| `/api/appearance/export` | The **DeepSeek Harness export queue** (see "Sending a wallpaper to the DeepSeek Harness"): `GET` → `{ok, queued}` where every entry is `{id, queuedAt, slotId, slotName, position, slotCount, type, imageDark, accent}`, oldest first · `POST` `{"id": "<wallpaper>"}` or `{"slotId": "<slot>"}` (the slot's wallpapers in slot order) queues what to send; re-sending a queued wallpaper refreshes its entry instead of duplicating it · `DELETE` → empty the queue. Every mutation answers with the resulting queue (400 unknown wallpaper/slot, empty body, or an empty slot) (`no-store`) |
+| `/api/appearance/export/ack` | `POST` `{"ids": ["<wallpaper>", …]}` → the consumer reports what it imported; those entries leave the queue. Unknown or already-gone ids are not an error, so several consumers can ack the same delivery (`no-store`) |
 | `/healthz` | Plain-text `ok` |
 | `/favicon.ico` | The deployment's configured favicon (the star by default) — served to both the browser-tab icon and the header logo next to the portal title |
 | `/star.svg` | The built-in star icon (`image/svg+xml`); the page no longer references it, kept for compatibility |
@@ -206,6 +208,12 @@ deployment, see [`docs/setup-on-another-ubuntu-server.md`](docs/setup-on-another
   on first request, including for existing uploads, and reused after a restart.
   Replacing or deleting a wallpaper removes its previews. No re-upload or data
   migration is needed; previews never overwrite the stored wallpaper.
+- `/data/appearance-export.json` is the DeepSeek Harness export queue: wallpaper ids
+  waiting to be picked up by the Harness's appearance plugin (`{id, queuedAt}` each).
+  Its retention is bounded on purpose — at most 25 entries, at most 7 days old, an
+  entry expires with the wallpaper it names, and a delivery leaves when the consumer
+  acks it — so the file cannot grow without limit if the Harness is never restarted
+  or a send is never consumed. Deleting it costs nothing but a re-send.
 - The `/data` volume also holds `maintenance/<job-id>.json` (update job records),
   `activity.jsonl` (container start/stop and update-available events for the Activity
   panel), and `update-checks.json` (the latest update-check result per project), so
@@ -466,6 +474,21 @@ announcement, the script's `check` mode, and the control's disabled/badged state
   restores the default settings. Browsers that still
   hold a wallpaper from the old browser-only storage get it migrated to the server
   automatically on first load, then their local copies are cleared.
+- **Send to the DeepSeek Harness**: every wallpaper tile has a send button, and the
+  gallery head has **Send slot to Harness** for the whole slot. A send does not
+  transfer a file — the Harness renders its wallpaper through the `dsh-ui-appearance`
+  plugin, which stores the image in *that browser's* own storage — so a send queues
+  the wallpaper in `<DATA_DIR>/appearance-export.json` (`/api/appearance/export`) and
+  the plugin polls for queued items, imports the image into the plugin's background,
+  and acks it. Nothing has to be open on either side: the entry waits its turn and
+  leaves the tile's "queued" badge the moment the Harness has taken it (the panel
+  re-reads the queue when it is opened and every few seconds while something is
+  queued). The queue is a hand-off, not a store: it holds at most 25 entries for at
+  most 7 days, an entry whose wallpaper is deleted goes away with it, and delivered
+  entries leave on ack — so a Harness that has been off for a week simply receives
+  nothing more, exactly like a wallpaper that was deleted before it was picked up.
+  Deleting everything (`Reset appearance`) and `docker compose down --volumes`
+  remove the queue with the rest of the appearance data.
 - **Wallpaper performance**: the panel loads small previews only when opened,
   with offscreen thumbnails loaded lazily — the larger gallery tiles still use the
   same 640 px previews, never the originals. Preview images preserve transparency

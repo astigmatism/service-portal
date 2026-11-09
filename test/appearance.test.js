@@ -671,9 +671,9 @@ for (const needle of [
   'background-position:var(--sp-bg-position,50% 50%)',
   "const POS_LS_KEY = 'sp-wallpaper-positions'",
   'id="spAddSlot"', 'id="spRemoveSlot"', 'id="spThumbsWrap"', 'id="spThumbs"',
-  '.sp-thumb-item{', '.sp-thumb-item.current{', '.sp-thumb-del,.sp-thumb-dl{',
+  '.sp-thumb-item{', '.sp-thumb-item.current{', '.sp-thumb-del,.sp-thumb-dl,.sp-thumb-send{',
   'class="sp-panel appearance-panel', '.sp-ap-body{', '.appearance-editor{', '.sp-ap-gallery{',
-  'id="spThumbsLabel"', 'id="spThumbsCount"', 'id="spThumbsEmpty"', '.sp-thumb-dl{', '@container overlay (max-width:639px)',
+  'id="spThumbsLabel"', 'id="spThumbsCount"', 'id="spThumbsEmpty"', '.sp-thumb-dl:hover{', '@container overlay (max-width:639px)',
   "const downloadUrl = (id) => wallpaperUrl(id) + '?download=1'",
   'const SLOTS_URL = \'/api/appearance/slots\'',
   'Previous slot (re-rolls a random wallpaper of it)'
@@ -682,6 +682,18 @@ for (const needle of [
 }
 for (const gone of ['id="bgPrev"', 'id="bgNext"']) {
   assert.ok(!html.includes(gone), 'the header slot arrows are replaced by the slot menu: ' + gone);
+}
+/* Sending to the DeepSeek Harness: one send button per wallpaper tile, one for
+   the whole slot in the gallery head, and the queue read that paints them. */
+for (const needle of [
+  'id="spSendSlot"', '.sp-send-slot{', "const EXPORT_URL = '/api/appearance/export'",
+  'function sendWallpaper(id) {', 'function sendActiveSlot() {', 'function paintSendState(button, id) {',
+  'function refreshExportQueue() {', 'function syncExportPolling(open) {',
+  "postExport({ id })", 'postExport({ slotId: slot.id })', 'els.sendSlot.addEventListener(\'click\', sendActiveSlot);',
+  'syncExportPolling(open);', "send.className = 'sp-thumb-send';", 'paintSendState(entry.send, w.id);',
+  'els.sendSlot.disabled = list.length === 0;',
+]) {
+  assert.ok(html.includes(needle), 'index.html missing the send-to-Harness wiring: ' + needle);
 }
 /* Timed rotation: the panel's Rotate select offers exactly the supported
    intervals (minutes, 0 = off) and the Rotation group sits between Slots
@@ -1021,8 +1033,8 @@ function spawnServer(dataDir, port) {
     // ?download=1 variant (server names the file), and clicking it neither
     // shows that wallpaper nor talks to the API.
     st.slots[0].wallpapers.forEach((w, i) => {
-      const dl = items[i].children[1].children[0];
-      assert.strictEqual(dl.className, 'sp-thumb-dl', 'first action is the download link');
+      const dl = items[i].children[1].children[1];
+      assert.strictEqual(dl.className, 'sp-thumb-dl', 'the middle action is the download link');
       assert.strictEqual(dl.href, '/api/appearance/wallpapers/' + encodeURIComponent(w.id) + '?download=1',
         'download points at the original, not the thumbnail');
       assert.strictEqual(dl.attrs.download, '', 'empty download attribute defers naming to the server');
@@ -1031,15 +1043,15 @@ function spawnServer(dataDir, port) {
     const other = currentBefore === 0 ? 1 : 0;
     const fetchesBefore = t.fetchState.posts.length + t.fetchState.deletes.length + t.fetchState.putBodies.length + t.fetchState.metaPuts.length;
     let stopped = false;
-    items[other].children[1].children[0].listeners.click[0]({ stopPropagation() { stopped = true; } });
+    items[other].children[1].children[1].listeners.click[0]({ stopPropagation() { stopped = true; } });
     await sleep(30);
     assert.ok(stopped, 'download click does not bubble to the tile');
     assert.strictEqual(items.findIndex((item) => item.classList.contains('current')), currentBefore,
       'downloading does not switch the displayed wallpaper');
     assert.strictEqual(t.fetchState.posts.length + t.fetchState.deletes.length + t.fetchState.putBodies.length + t.fetchState.metaPuts.length,
       fetchesBefore, 'downloading sends no API request');
-    const del = items[1].children[1].children[1]; // action row: [download, remove]
-    assert.strictEqual(del.className, 'sp-thumb-del', 'second action is the delete button');
+    const del = items[1].children[1].children[2]; // action row: [send, download, remove]
+    assert.strictEqual(del.className, 'sp-thumb-del', 'last action is the delete button');
     del.listeners.click[0]({ stopPropagation() {} });
     await sleep(500);
     assert.deepStrictEqual(t.fetchState.deletes, [middle], 'only the middle wallpaper was deleted');
@@ -2167,12 +2179,12 @@ function spawnServer(dataDir, port) {
     assert.deepEqual(t.elements.spThumbs.children, nodes, 'selecting a wallpaper retains nodes');
 
     t.fetchState.confirmResult = false;
-    nodes[0].children[1].children[1].listeners.click[0]({ stopPropagation() {} });
+    nodes[0].children[1].children[2].listeners.click[0]({ stopPropagation() {} });
     click(t.elements, 'spRemove');
     assert.equal(t.fetchState.confirmations.length, 2);
     assert.equal(t.fetchState.deletes.length, 0, 'both cancel paths send no delete');
     t.fetchState.confirmResult = true;
-    nodes[0].children[1].children[1].listeners.click[0]({ stopPropagation() {} });
+    nodes[0].children[1].children[2].listeners.click[0]({ stopPropagation() {} });
     await sleep(30);
     assert.deepEqual(t.fetchState.deletes, ['perf-0']);
     assert.equal(t.elements.spThumbs.children[0], nodes[1], 'deleting one retains surviving elements');

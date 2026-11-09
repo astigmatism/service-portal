@@ -423,6 +423,108 @@ function migrateLegacyWallpapers() {
 }
 migrateLegacyWallpapers();
 
+/* ---- wallpaper export queue ----------------------------------------------
+   A wallpaper "sent to the DeepSeek Harness" is recorded here as a queue
+   entry; the Harness's appearance plugin polls for queued items, imports the
+   image, and acks it. This is a delivery hand-off, not storage: the picture
+   itself lives only in <DATA_DIR>/wallpapers, so an entry whose wallpaper has
+   been deleted disappears with it. Retention is bounded three ways — an ack
+   removes an entry, EXPORT_MAX_AGE_MS expires it, and EXPORT_MAX_ENTRIES
+   drops the oldest — because an unbounded queue outlives its usefulness. */
+const EXPORT_FILE = path.join(DATA_DIR, 'appearance-export.json');
+const EXPORT_MAX_ENTRIES = 25;
+const EXPORT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/* The queue as stored: [{ id, queuedAt }], newest first. Anything unreadable
+   reads as an empty queue — losing the queue costs one re-send. */
+function readExportQueueFile() {
+  let text = '';
+  try {
+    text = fs.readFileSync(EXPORT_FILE, 'utf8');
+    const parsed = JSON.parse(text);
+    return { text, entries: Array.isArray(parsed) ? parsed : [] };
+  } catch (err) {
+    return { text: '', entries: [] };
+  }
+}
+
+/* Live wallpaper index by id: which slot holds it, where in that slot, and the
+   per-wallpaper metadata an importing client needs (darkness drives text
+   contrast; the sampled accent is optional at the receiving end). */
+function wallpaperIndex(settings) {
+  const index = new Map();
+  settings.slots.forEach((slot, slotNumber) => {
+    slot.wallpapers.forEach((wallpaper, position) => {
+      index.set(wallpaper.id, {
+        slotId: slot.id,
+        slotName: typeof slot.name === 'string' ? slot.name : '',
+        slotNumber,
+        position,
+        slotCount: slot.wallpapers.length,
+        type: wallpaper.type,
+        imageDark: wallpaper.imageDark,
+        accent: wallpaper.accent,
+      });
+    });
+  });
+  return index;
+}
+
+/* Normalize a stored queue against the live collection, newest first: entries
+   for wallpapers that are gone, expired, duplicated (newest wins) or past the
+   count cap are dropped here rather than at every removal site. */
+function pruneExportQueue(entries, index, now) {
+  const seen = new Set();
+  const kept = [];
+  const ordered = entries
+    .filter((entry) => entry && typeof entry.id === 'string' && Number.isFinite(entry.queuedAt))
+    .map((entry) => ({ id: entry.id.toLowerCase(), queuedAt: entry.queuedAt }))
+    .filter((entry) => WALLPAPER_ID_RE.test(entry.id))
+    .sort((a, b) => b.queuedAt - a.queuedAt || (a.id < b.id ? -1 : 1));
+  for (const entry of ordered) {
+    if (seen.has(entry.id)) continue;
+    seen.add(entry.id);
+    if (kept.length >= EXPORT_MAX_ENTRIES) continue;
+    if (now - entry.queuedAt > EXPORT_MAX_AGE_MS) continue;
+    if (!index.has(entry.id)) continue;
+    kept.push(entry);
+  }
+  return kept;
+}
+
+function exportQueueText(entries) {
+  return JSON.stringify(entries, null, 2) + '\n';
+}
+
+/* Read the queue, prune it, and rewrite the file only when pruning actually
+   changed it (a poll against a clean queue performs no writes). Returns
+   { settings, entries (newest first), index, queued (oldest first, enriched
+   with the live slot and wallpaper metadata) }. */
+function loadExportQueue() {
+  const now = Date.now();
+  const settings = readAppearanceSettings();
+  const index = wallpaperIndex(settings);
+  const stored = readExportQueueFile();
+  const entries = pruneExportQueue(stored.entries, index, now);
+  if (exportQueueText(entries) !== stored.text) {
+    try {
+      saveExportQueue(entries);
+    } catch (err) {
+      console.error('could not prune the wallpaper export queue: ' + err.message);
+    }
+  }
+  return {
+    settings,
+    index,
+    entries,
+    queued: entries.slice().reverse().map((entry) => ({ id: entry.id, ...index.get(entry.id), queuedAt: entry.queuedAt })),
+  };
+}
+
+function saveExportQueue(entries) {
+  atomicWriteFileSync(EXPORT_FILE, exportQueueText(entries));
+}
+
 function atomicWriteFileSync(file, data) {
   const tmp = file + '.' + process.pid + '.' + Date.now() + '.tmp';
   fs.writeFileSync(tmp, data);
@@ -1812,6 +1914,91 @@ const server = http.createServer((req, res) => {
           });
         })
         .then((settings) => sendJson(res, 200, { ok: true, settings }))
+        .catch((err) => sendJson(res, 400, { error: err.message }));
+      return;
+    }
+    sendJson(res, 405, { error: 'method not allowed' });
+    return;
+  }
+
+  /* ---- wallpaper export queue --------------------------------------------
+     POST   /api/appearance/export           queue one wallpaper ({id}) or a
+                                             whole slot ({slotId}, in slot
+                                             order); sending what is already
+                                             queued refreshes its entry, so it
+                                             waits again at the back
+     GET    /api/appearance/export           the queue, oldest first, each entry
+                                             enriched with its live slot and
+                                             wallpaper metadata
+     POST   /api/appearance/export/ack       {ids: […]} drops delivered
+                                             entries; ids already gone are not
+                                             an error
+     DELETE /api/appearance/export           empty the queue
+     A read also expires entries: their wallpaper was deleted, they are older
+     than EXPORT_MAX_AGE_MS, or they sit past EXPORT_MAX_ENTRIES (the oldest
+     give way first). The response of every mutation is the resulting queue, so
+     a client can paint its state without a second round trip. */
+  if (pathname === '/api/appearance/export' || pathname === '/api/appearance/export/ack') {
+    if (pathname === '/api/appearance/export' && req.method === 'GET') {
+      try {
+        sendJson(res, 200, { ok: true, queued: loadExportQueue().queued });
+      } catch (err) {
+        sendJson(res, 500, { error: err.message });
+      }
+      return;
+    }
+    if (pathname === '/api/appearance/export' && req.method === 'DELETE') {
+      withStateLock(() => saveExportQueue([]))
+        .then(() => sendJson(res, 200, { ok: true, queued: loadExportQueue().queued }))
+        .catch((err) => sendJson(res, 500, { error: err.message }));
+      return;
+    }
+    if (pathname === '/api/appearance/export/ack' && req.method !== 'POST') {
+      sendJson(res, 405, { error: 'method not allowed' });
+      return;
+    }
+    if (req.method === 'POST') {
+      const ack = pathname === '/api/appearance/export/ack';
+      readBody(req, 65536)
+        .then((buf) => {
+          let raw;
+          try { raw = JSON.parse(buf.toString('utf8')); } catch (err) { throw new Error('invalid JSON body'); }
+          if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error('invalid export body');
+          return withStateLock(() => {
+            const current = loadExportQueue();
+            if (ack) {
+              const drop = new Set(Array.isArray(raw.ids)
+                ? raw.ids.filter((id) => typeof id === 'string').map((id) => id.toLowerCase())
+                : []);
+              saveExportQueue(current.entries.filter((entry) => !drop.has(entry.id)));
+              return { ok: true, removed: current.entries.filter((entry) => drop.has(entry.id)).length };
+            }
+            let ids;
+            if (typeof raw.id === 'string') {
+              const id = raw.id.toLowerCase();
+              if (!WALLPAPER_ID_RE.test(id) || !current.index.has(id)) throw new Error('no such wallpaper');
+              ids = [id];
+            } else if (typeof raw.slotId === 'string') {
+              const slotId = raw.slotId.toLowerCase();
+              const slot = current.settings.slots.find((s) => s.id === slotId);
+              if (!slot) throw new Error('no such slot');
+              ids = slot.wallpapers.map((w) => w.id);
+              if (!ids.length) throw new Error('this slot has no wallpapers');
+            } else {
+              throw new Error('id or slotId required');
+            }
+            const queuedAt = Date.now();
+            // One millisecond apart, so a whole-slot send keeps its slot order
+            // through the age sort below.
+            const fresh = ids.map((id, position) => ({ id, queuedAt: queuedAt + position }));
+            const rest = current.entries.filter((entry) => !ids.includes(entry.id));
+            // Newest first, and one entry per wallpaper: a re-send moves the
+            // wallpaper to the front of the queue instead of duplicating it.
+            saveExportQueue([...fresh.reverse(), ...rest].slice(0, EXPORT_MAX_ENTRIES));
+            return { ok: true, accepted: ids.length };
+          });
+        })
+        .then((body) => sendJson(res, 200, { ...body, queued: loadExportQueue().queued }))
         .catch((err) => sendJson(res, 400, { error: err.message }));
       return;
     }
