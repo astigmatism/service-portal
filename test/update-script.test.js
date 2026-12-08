@@ -42,6 +42,8 @@ case "$*" in
     [ "\${FAKE_HISTORY:-behind}" = ahead ] ;;
   *'fetch --prune origin main'*) exit 0 ;;
   *'merge --ff-only'*) exit 0 ;;
+  *'branch backup/diverged-main-'*) exit 0 ;;
+  *'reset --hard '*) exit 0 ;;
   *) echo "unexpected fake git call: $*" >&2; exit 2 ;;
 esac
 `);
@@ -148,14 +150,18 @@ test('update script fails closed before interruption and deploys in safe order',
     }
   });
 
-  await t.test('divergent history is rejected before build or recreation', () => {
+  await t.test('a diverged clean checkout preserves its local commits and deploys origin/main', () => {
     const root = fixture();
     try {
       const result = run(root, { history: 'diverged' });
-      assert.notEqual(result.status, 0);
-      assert.match(result.stderr, /divergent or rewritten/);
-      assert.doesNotMatch(result.gitLog, /merge --ff-only/);
-      assert.equal(result.dockerLog.trim(), 'compose version');
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /preserved on backup\/diverged-main-\d{8}-\d{6}/);
+      assert.match(result.gitLog, /branch backup\/diverged-main-\d{8}-\d{6} 1111/);
+      assert.match(result.gitLog, /reset --hard 222222/);
+      assert.equal(result.buildRevision, TWO, 'the update deploys origin/main');
+      assert.match(result.stdout, /Update complete: 1111.* -> 2222/);
+      assert.match(result.dockerLog, /compose up -d --wait --wait-timeout 120/);
+      assert.equal(fs.existsSync(path.join(root, '.git', 'service-portal-update.lock')), false);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
@@ -247,13 +253,18 @@ test('update script check mode reports without changing the checkout or any cont
     }
   });
 
-  await t.test('divergent history fails the check', () => {
+  await t.test('a diverged checkout is reported by the check without changing anything', () => {
     const root = fixture();
     try {
-      const result = run(root, { args: ['check'], history: 'diverged', deployed: ONE });
-      assert.equal(result.status, 1);
-      assert.match(result.stderr, /divergent or rewritten/);
-      assert.doesNotMatch(result.stdout, /service-portal-check:/);
+      const result = run(root, { args: ['check'], history: 'diverged', deployed: THREE });
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /^service-portal-check-note: Local main has diverged from origin\/main; an update preserves the local commits on a backup branch and deploys origin\/main\.$/m);
+      assert.match(result.stdout, new RegExp(
+        '^service-portal-check: status=available behind=2 deployed=' + THREE + ' target=' + TWO + '$', 'm'));
+      assert.doesNotMatch(result.gitLog, /branch backup\//);
+      assert.doesNotMatch(result.gitLog, /reset --hard/);
+      assert.equal(result.dockerLog, '', 'a check needs no Docker at all');
+      lockGone(root);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

@@ -94,6 +94,7 @@ target_commit=$(git_repo rev-parse FETCH_HEAD)
 # checkout, or the committed local HEAD when local main is ahead.
 deploy_target=$before_commit
 ahead=
+diverged=
 if [ "$before_commit" = "$target_commit" ]; then
   :
 elif git_repo merge-base --is-ancestor "$before_commit" "$target_commit"; then
@@ -101,14 +102,26 @@ elif git_repo merge-base --is-ancestor "$before_commit" "$target_commit"; then
 elif git_repo merge-base --is-ancestor "$target_commit" "$before_commit"; then
   ahead=1
 else
-  printf '%s\n' 'Error: refusing a divergent or rewritten origin/main history.' >&2
-  exit 1
+  # This checkout is deployment-only: it should mirror origin/main, so local
+  # commits found here are an accident. The tree was verified clean above, so
+  # nothing uncommitted can be lost: preserve the local-only history on a
+  # backup branch, realign main with origin/main, and let the update deploy.
+  # An update on a production portal never refuses because of stray history.
+  diverged=1
+  deploy_target=$target_commit
+  if [ "$mode" = update ]; then
+    backup_branch="backup/diverged-main-$(date -u +%Y%m%d-%H%M%S)"
+    git_repo branch "$backup_branch" "$before_commit"
+    git_repo reset --hard "$target_commit"
+    printf '%s\n' "Local main had commits origin/main does not contain; they are preserved on $backup_branch. Realigned main with origin/main and continuing with the update."
+  fi
 fi
 
 if [ "$mode" = check ]; then
   # Compare what is running (the image's recorded source revision, supplied
   # by the portal) with what an update would deploy. Nothing is changed.
   [ -z "$ahead" ] || printf '%s\n' 'service-portal-check-note: Local main is ahead of origin/main; an update deploys the committed local HEAD.'
+  [ -z "$diverged" ] || printf '%s\n' 'service-portal-check-note: Local main has diverged from origin/main; an update preserves the local commits on a backup branch and deploys origin/main.'
   deployed=${SERVICE_PORTAL_DEPLOYED_REVISION:-}
   if [ -z "$deployed" ]; then
     printf '%s\n' 'service-portal-check-note: The running image does not record its source revision; compared with the checkout HEAD.'

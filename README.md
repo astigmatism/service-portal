@@ -258,10 +258,12 @@ project's update action instead of creating or mounting an unintended directory,
 user-unit directory makes runner creation fail closed.
 
 The portal's own Compose service is opted in. Its `update and restart` script refuses dirty,
-detached, non-`main`, unexpected-origin, and divergent or rewritten Git states; accepts clean
-local commits ahead of `origin/main`; validates Compose; builds while the current portal remains
-available; and then recreates the portal with `docker compose up --wait`. A dirty development
-checkout therefore produces a safe failed job without interrupting the running portal.
+detached, non-`main`, and unexpected-origin Git states; accepts clean local commits ahead of
+`origin/main`; when a clean checkout has diverged from `origin/main`, preserves the local-only
+commits on a `backup/diverged-main-*` branch, realigns main with `origin/main`, and continues;
+validates Compose; builds while the current portal remains available; and then recreates the
+portal with `docker compose up --wait`. A dirty development checkout therefore produces a safe
+failed job without interrupting the running portal.
 
 For private repositories, the project-specific runner must provide noninteractive Git
 credentials without exposing them to the browser. The portal repository is public, so its
