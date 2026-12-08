@@ -482,7 +482,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[t
     <section id="powerPanel" aria-label="Power and cost">
       <p id="powerStatus" role="status">Loading power readings…</p>
       <div class="power-summary">
-        <div><h2 class="power-label">Estimated next 30 days</h2><strong id="powerProjection" class="power-cost">—</strong><div id="powerDaily" class="power-caption">At the monitored average</div></div>
+        <div><h2 class="power-label">Estimated cost this month</h2><strong id="powerProjection" class="power-cost">—</strong><div id="powerDaily" class="power-caption">At the monitored average</div></div>
         <div><h2 class="power-label">Total cost this month</h2><strong id="powerMonthCost" class="power-cost">—</strong><div id="powerMonthSince" class="power-caption">Since the 1st</div></div>
         <div><h2 class="power-label">Estimated cost to date</h2><strong id="powerCost" class="power-cost">—</strong><div id="powerSince" class="power-caption">Since monitoring began</div></div>
       </div>
@@ -3705,18 +3705,21 @@ let refreshActivity = () => {};
 /* ---- Power / efficiency panel -----------------------------------------
    Permanent cost-first summary. Values update in place, so polling never
    recreates the rate form or steals its focus. Projections use the measured
-   lifetime average, never the instantaneous draw. The month figure is the
-   energy the monitor has recorded since the 1st, so it resets monthly. */
+   lifetime average, never the instantaneous draw: the month estimate runs
+   that daily average across the days in the current month. The month total
+   is the energy the monitor has recorded since the 1st, so it resets monthly. */
 function powerViewModel(data) {
   const d = data || {}, lt = d.lifetime || {}, mo = d.month || {}, rate = d.rate || {};
   const valid = (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0;
   const price = valid(rate.usdPerKwh) ? rate.usdPerKwh : null;
   const average = valid(lt.avgW) && typeof lt.hours === 'number' && Number.isFinite(lt.hours) && lt.hours > 0 ? lt.avgW : null;
   const daily = price !== null && average !== null ? average / 1000 * 24 * price : null;
+  const monthAnchor = Number.isFinite(mo.sinceMs) ? new Date(mo.sinceMs) : new Date();
+  const monthDays = new Date(monthAnchor.getFullYear(), monthAnchor.getMonth() + 1, 0).getDate();
   return {
     cost: price !== null && valid(lt.kwh) ? lt.kwh * price : null,
     monthCost: price !== null && valid(mo.kwh) ? mo.kwh * price : null,
-    daily, monthly: daily === null ? null : daily * 30,
+    daily, monthly: daily === null ? null : daily * monthDays,
     watts: valid(d.totalW) ? d.totalW : null,
     hourly: price !== null && valid(d.totalW) ? d.totalW / 1000 * price : null
   };
@@ -3799,7 +3802,7 @@ function powerViewModel(data) {
     el('powerSince').textContent = (lifetimeStart ? 'Since ' + lifetimeStart.toLocaleDateString([], { year:'numeric', month:'short', day:'numeric' }) : 'Since monitoring began') + (Number.isFinite(lt.kwh) ? ' · ' + lt.kwh.toFixed(3) + ' kWh' : '');
     el('powerSince').title = lifetimeStart ? lifetimeStart.toLocaleString() : '';
     el('powerProjection').textContent = money(v.monthly);
-    el('powerDaily').textContent = v.daily === null ? 'Waiting for a monitored average' : money(v.daily) + '/day · at the monitored average';
+    el('powerDaily').textContent = v.daily === null ? 'Waiting for a monitored average' : money(v.daily) + '/day at the monitored average';
     el('powerWatts').textContent = watts(v.watts);
     el('powerHourly').textContent = money(v.hourly) + '/h at this draw';
     el('powerUptime').textContent = data && Number.isFinite(data.uptimeS) ? 'Up ' + duration(data.uptimeS) : '';
