@@ -173,7 +173,8 @@ function fakeDocker(socketPath, state) {
         sendJson(200, state.containers);
         return;
       }
-      if (req.method === 'GET' && req.url === '/containers/' + portalId + '/json') {
+      const targetInspect = req.url.match(/^\/containers\/([0-9a-f]{64})\/json$/);
+      if (req.method === 'GET' && targetInspect && state.containers.some((c) => c.Id === targetInspect[1])) {
         sendJson(200, { Config: { User: '999:999' }, State: { Running: true, Status: 'running' } });
         return;
       }
@@ -454,6 +455,48 @@ test('project updates are validated, detached, monitored, and persisted', async 
     assert.match(job.error, /preflight failed/);
     assert.match(job.logs, /dirty checkout/);
     assert.equal(state.runners.get(secondRunnerId).removed, true);
+  });
+
+  await t.test('a /host-prefixed compose working directory binds the real host checkout', async () => {
+    const original = state.containers;
+    try {
+      state.containers = [{
+        Id: '7'.repeat(64),
+        Names: ['/dsh-portal'],
+        Image: 'portal-updater:test',
+        State: 'running',
+        Status: 'Up 1 minute',
+        Ports: [],
+        Labels: {
+          'com.docker.compose.project': 'dsh-portal',
+          'com.docker.compose.project.working_dir': '/host/srv/dsh-portal',
+          'io.service-portal.update.enabled': 'true',
+          'io.service-portal.update.script': 'scripts/update-and-restart.sh',
+          'io.service-portal.update.image': 'portal-updater:test',
+          'io.service-portal.update.user': '123:456'
+        }
+      }];
+      const response = await call(port, 'POST', '/api/projects/dsh-portal/update', {
+        'X-Service-Portal-Action': 'update'
+      });
+      assert.equal(response.status, 202, response.body);
+      const job = json(response).job;
+      const spec = state.createBodies[state.createBodies.length - 1];
+      assert.deepEqual(spec.Entrypoint, ['/srv/dsh-portal/scripts/update-and-restart.sh']);
+      assert.equal(spec.WorkingDir, '/srv/dsh-portal');
+      assert.ok(spec.HostConfig.Binds.includes('/srv/dsh-portal:/srv/dsh-portal'));
+      assert.ok(!spec.HostConfig.Binds.some((bind) => bind.startsWith('/host/')),
+        'the runner never binds the container-perspective /host path');
+      const runnerId = [...state.runners.keys()].pop();
+      const runner = state.runners.get(runnerId);
+      runner.running = false;
+      runner.status = 'exited';
+      runner.exitCode = 0;
+      const finished = await waitForJob(port, job.id, 'succeeded');
+      assert.equal(finished.exitCode, 0);
+    } finally {
+      state.containers = original;
+    }
   });
 
   await t.test('status routes reject unknown IDs and mutating methods', async () => {

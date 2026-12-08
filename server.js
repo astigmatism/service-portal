@@ -621,11 +621,21 @@ function safeHostHome(value) {
   return path.posix.normalize(value);
 }
 
+/* Compose records the working directory it ran in. When a project was
+   (re)created by a Compose run inside an agent container that mounts the host
+   root at /host, the recorded path carries a /host prefix that the host's
+   Docker daemon resolves against a different — usually empty — directory, so
+   a maintenance runner would bind nothing real. Strip that prefix so runners
+   always bind the actual checkout on the host. */
+function hostProjectDir(recorded) {
+  return typeof recorded === 'string' && recorded.startsWith('/host/') ? recorded.slice('/host'.length) : recorded;
+}
+
 function updateCapability(c) {
   const dockerLabels = c && c.Labels || {};
   if (dockerLabels[UPDATE_LABELS.enabled] !== 'true') return null;
   const project = safeProjectName(dockerLabels['com.docker.compose.project']);
-  const projectDir = dockerLabels['com.docker.compose.project.working_dir'];
+  const projectDir = hostProjectDir(dockerLabels['com.docker.compose.project.working_dir']);
   const script = safeRelativeScript(dockerLabels[UPDATE_LABELS.script]);
   const runnerImage = dockerLabels[UPDATE_LABELS.image] || c.Image;
   const runnerUser = dockerLabels[UPDATE_LABELS.user] || '';
@@ -716,7 +726,7 @@ function lifecycleCapabilities(containers, updates) {
         c.Labels['com.docker.compose.project'] === project &&
         c.Labels['com.docker.compose.service'] === service);
       if (matches.length > 1 || (matches.length === 1 &&
-          matches[0].Labels['com.docker.compose.project.working_dir'] !== anchorCapability.projectDir)) {
+          hostProjectDir(matches[0].Labels['com.docker.compose.project.working_dir']) !== anchorCapability.projectDir)) {
         invalid = true;
         break;
       }
