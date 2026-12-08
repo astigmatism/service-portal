@@ -29,7 +29,9 @@
 // lifetime totals survive portal restarts (the RAPL counter keeps counting
 // while the portal is down, so that CPU energy is still captured). Totals
 // are estimates to the extent they include the baseline: there is no
-// whole-system meter in these deployments.
+// whole-system meter in these deployments. A second accumulator tracks the
+// energy of the current month and resets on the 1st, so the portal can report
+// spend month to month next to the lifetime total.
 
 const fs = require('fs');
 const path = require('path');
@@ -141,22 +143,49 @@ function parseSamplerBlocks(text) {
   return blocks;
 }
 
+// Midnight on the 1st of the month containing ms, on this host's clock. The
+// portal and the container it runs in share that clock, so the month-to-date
+// figure resets on the 1st wherever this deployment lives.
+function monthStartMs(ms) {
+  const d = new Date(ms);
+  return new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+}
+
+// A state file written before month tracking carries no month fields. Seed the
+// accumulator for the current month: everything recorded so far when monitoring
+// began inside it, otherwise the monitored average over the part of the month
+// already elapsed, so a mid-month upgrade does not open the figure at zero.
+function seedMonth(state) {
+  const now = Date.now();
+  const start = monthStartMs(now);
+  if (state.monthStartMs === start && state.monthJ !== null) return state;
+  const sinceMs = Math.max(state.installedAtMs, start);
+  const elapsedH = Math.max(0, (now - sinceMs) / 3600000);
+  const totalH = Math.max(0, (now - state.installedAtMs) / 3600000);
+  const avgW = totalH > 0 ? state.lifetimeJ / (totalH * 3600) : 0;
+  state.monthStartMs = start;
+  state.monthJ = Math.min(state.lifetimeJ, avgW * elapsedH * 3600);
+  return state;
+}
+
 function loadState(stateFile) {
   try {
     const raw = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
     if (raw && typeof raw === 'object' && raw.version === 1 && Number.isFinite(raw.lifetime_j)) {
-      return {
+      return seedMonth({
         version: 1,
         installedAtMs: Number.isFinite(raw.installed_at_ms) ? raw.installed_at_ms : Date.now(),
         lastTickMs: Number.isFinite(raw.last_tick_ms) ? raw.last_tick_ms : null,
         lifetimeJ: Math.max(0, raw.lifetime_j),
         rapl: raw.rapl && typeof raw.rapl === 'object' ? raw.rapl : {},
-      };
+        monthStartMs: Number.isFinite(raw.month_start_ms) ? raw.month_start_ms : null,
+        monthJ: Number.isFinite(raw.month_j) && raw.month_j >= 0 ? raw.month_j : null,
+      });
     }
   } catch (err) {
     if (err.code !== 'ENOENT') console.error('power monitor: could not read state: ' + err.message);
   }
-  return { version: 1, installedAtMs: Date.now(), lastTickMs: null, lifetimeJ: 0, rapl: {} };
+  return seedMonth({ version: 1, installedAtMs: Date.now(), lastTickMs: null, lifetimeJ: 0, rapl: {}, monthStartMs: null, monthJ: null });
 }
 
 function createPowerMonitor(options) {
@@ -204,12 +233,31 @@ function createPowerMonitor(options) {
         installed_at_ms: state.installedAtMs,
         last_tick_ms: state.lastTickMs,
         lifetime_j: state.lifetimeJ,
+        month_start_ms: state.monthStartMs,
+        month_j: state.monthJ,
         rapl: state.rapl,
       }, null, 2) + '\n');
       fs.renameSync(tmp, stateFile);
     } catch (err) {
       announce('save', 'could not save state: ' + err.message);
     }
+  }
+
+  // The month-to-date accumulator zeroes itself on the 1st of each month.
+  function rollMonth(now) {
+    const start = monthStartMs(now);
+    if (state.monthStartMs !== start) {
+      state.monthStartMs = start;
+      state.monthJ = 0;
+    }
+  }
+
+  // Every integrated joule lands in the lifetime total and the current month
+  // together, so the two can never drift apart.
+  function addEnergy(j) {
+    rollMonth(Date.now());
+    state.lifetimeJ += j;
+    state.monthJ += j;
   }
 
   function fresh(t) {
@@ -239,7 +287,7 @@ function createPowerMonitor(options) {
       }
     }
     state.rapl[r.id] = r.uj;
-    if (deltaUj > 0) state.lifetimeJ += deltaUj / 1e6; // uJ -> J
+    if (deltaUj > 0) addEnergy(deltaUj / 1e6); // uJ -> J
     if (zone.t !== null) {
       const dt = r.t - zone.t;
       if (dt >= DT_CLAMP_S[0] && dt <= DT_CLAMP_S[1]) zone.w = Math.max(0, deltaUj / 1e6 / dt);
@@ -450,7 +498,7 @@ function createPowerMonitor(options) {
       const gpuW = currentGpuW();
       // CPU energy comes from the counter deltas (applyRaplReading); GPU and
       // baseline are integrated over the tick.
-      state.lifetimeJ += (gpuW + baselineW) * dt;
+      addEnergy((gpuW + baselineW) * dt);
       samples.push({
         t: now,
         total: round1(cpuW + gpuW + baselineW),
@@ -541,6 +589,13 @@ function createPowerMonitor(options) {
         sinceMs: state.installedAtMs,
         hours,
         avgW: hours > 0 ? state.lifetimeJ / (hours * 3600) : 0,
+      },
+      // Energy recorded since midnight on the 1st of this month; it resets
+      // there, so the portal can report spend month to month.
+      month: {
+        j: state.monthJ,
+        kwh: state.monthJ / 3.6e6,
+        sinceMs: state.monthStartMs,
       },
       samples: samples.slice(),
     };

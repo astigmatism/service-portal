@@ -8,9 +8,11 @@ const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const start = html.indexOf('function powerViewModel(');
 const script = html.slice(start, html.indexOf('</script>', start));
 const flush = () => new Promise(resolve => setImmediate(resolve));
+const monthStart = () => {const d=new Date();return new Date(d.getFullYear(),d.getMonth(),1).getTime()};
 function fixture() {
   return {generatedAt:new Date().toISOString(),rate:{usdPerKwh:.1},totalW:800,uptimeS:3600,
     lifetime:{kwh:12,avgW:500,hours:24,sinceMs:Date.now()-86400000},
+    month:{kwh:2.5,sinceMs:monthStart()},
     sources:[{kind:'gpu',name:'GPU',w:null,note:'Not measurable on this host'},
       {kind:'baseline',name:'Baseline',w:50}],samples:[]};
 }
@@ -54,13 +56,19 @@ test('costs use recorded energy, the configured rate and the monitored average',
   const app=boot();await flush();
   const v=app.model(fixture());
   assert.equal(v.cost,1.2000000000000002);assert.equal(v.daily,1.2000000000000002);assert.equal(v.monthly,36.00000000000001);
+  assert.equal(v.monthCost,.25);
   assert.equal(v.hourly,.08000000000000002);
   assert.equal(app.el('powerCost').textContent,'$1.20');assert.equal(app.el('powerProjection').textContent,'$36.00');
+  assert.equal(app.el('powerMonthCost').textContent,'$0.25');assert.equal(app.el('compactMonthCost').textContent,'$0.25');
+  assert.match(app.el('powerMonthSince').textContent,/^Since [A-Z][a-z]{2} \d{1,2}$/);
+  assert.equal(app.el('powerMonthSince').title,new Date(monthStart()).toLocaleString());
   for(const lifetime of [{kwh:1,hours:0,avgW:800},{kwh:1,hours:2},{kwh:1,hours:2,avgW:null},{kwh:1,hours:Infinity,avgW:800}]){
     const v=app.model({...fixture(),lifetime});assert.equal(v.daily,null);assert.equal(v.monthly,null);
   }
   assert.equal(app.model({...fixture(),lifetime:{hours:1,avgW:0,kwh:0}}).monthly,0,'measured zero is valid');
   assert.equal(app.model({...fixture(),rate:{}}).cost,null);
+  assert.equal(app.model({...fixture(),month:{}}).monthCost,null,'a missing month block is unknown, not free');
+  assert.equal(app.model({...fixture(),month:{kwh:-1}}).monthCost,null);
 });
 
 test('missing sensors and empty history remain explicit rather than appearing as zero', async()=>{
@@ -79,6 +87,7 @@ test('polling preserves focus and rate edits, including a failed save followed b
   assert.equal(app.el('powerRateForm').classList.contains('hidden'),false);
   app.failPut(false);await app.submit();
   assert.equal(app.el('powerCost').textContent,'$2.40');assert.equal(app.el('powerProjection').textContent,'$72.00');
+  assert.equal(app.el('powerMonthCost').textContent,'$0.50','the month figure follows the rate too');
   assert.equal(app.el('powerRateForm').classList.contains('hidden'),true);
   assert.equal(app.document.activeElement,app.el('powerRateEdit'));
 });
@@ -113,12 +122,24 @@ test('invalid rate input sends no request and preserves the edit', async()=>{
 test('compact power shares live cost calculations and communicates stale or missing readings',async()=>{
   const app=boot();await flush();
   assert.equal(app.el('compactWatts').textContent,'800 W');
-  assert.equal(app.el('compactCost').textContent,'$1.20');
+  assert.equal(app.el('compactMonthCost').textContent,'$0.25');
   app.click('powerRateEdit');app.el('powerRateInput').value='0.2';await app.submit();
-  assert.equal(app.el('compactCost').textContent,'$2.40');
+  assert.equal(app.el('compactMonthCost').textContent,'$0.50');
   app.failGet(true);await app.poll();assert.match(app.el('compactPowerStatus').textContent,/stale/);
-  assert.equal(app.el('compactCost').textContent,'$2.40');
+  assert.equal(app.el('compactMonthCost').textContent,'$0.50');
   const missing=boot({initial:{...fixture(),totalW:null}});await flush();
   assert.equal(missing.el('compactWatts').textContent,'—');
   assert.match(missing.el('compactPowerStatus').textContent,/unavailable/);
+});
+
+test('the power row is three same-size figures ordered projection, month, lifetime',()=>{
+  const tiles=[...html.matchAll(/<h2 class="power-label">([^<]+)<\/h2><strong id="([\w]+)" class="([\w -]+)">/g)]
+    .map(m=>({label:m[1],id:m[2],cls:m[3]}));
+  assert.deepEqual(tiles.map(t=>t.label),['Estimated next 30 days','Total cost this month','Estimated cost to date']);
+  assert.deepEqual(tiles.map(t=>t.id),['powerProjection','powerMonthCost','powerCost']);
+  for(const t of tiles)assert.equal(t.cls,'power-cost','every figure in the row shares one class');
+  assert.ok(!html.includes('.power-projection'),'no per-figure font-size override is left behind');
+  assert.match(html,/\.power-summary\{display:grid;grid-template-columns:1fr 1fr 1fr;gap:24px\}/,'the row is three columns');
+  assert.match(html,/\.power-cost\{[^}]*font-size:28px/);
+  assert.match(html,/<div class="compact-label">Cost this month<\/div><strong id="compactMonthCost"/);
 });

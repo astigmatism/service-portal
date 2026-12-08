@@ -16,8 +16,11 @@ on every request. No reconfiguration, no restart for discovery.
   API (`GET /containers/json?all=1`) over the Unix socket on every `/api/services` request,
   so the UI is always a live view of the host.
 - Single-page UI (vanilla HTML/CSS/JS, dark theme): a compact Glass page with
-  estimated cost to date, a 30-day projection at the monitored average, live watts,
-  five-minute GPU/CPU/baseline history, and every available hardware reading. Costs
+  a 30-day projection at the monitored average, the cost of the current month
+  (recorded since midnight on the 1st, so it resets monthly and starts month to
+  month), the estimated cost to date, live watts, five-minute GPU/CPU/baseline
+  history, and every available hardware reading. The three summary figures share
+  one size and read left to right: projection, this month, to date. Costs
   use recorded energy and the **current** electricity rate; they are estimates, not
   bills paid, and changing the rate recalculates the total. Monitoring does not cover
   time before installation. Power refreshes every five seconds while the page is visible.
@@ -32,7 +35,7 @@ on every request. No reconfiguration, no restart for discovery.
   resizing keeps it within reach without resetting edits. Wallpaper positions remain
   adjustable per browser.
 - The corner button switches between regular and **compact view**. Compact keeps
-  current power, hourly cost and estimated cost to date above an alphabetical list
+  current power, hourly cost and this month's cost above an alphabetical list
   of linked services, including unhealthy or stopped services with explicit states.
   The compact header retains the wallpaper slot picker and shuffle button in the
   same place as regular view (compact form: no "Wallpaper:" label or icon, slot

@@ -1767,8 +1767,9 @@ const server = http.createServer((req, res) => {
      GET  /api/power           the electricity rate plus a snapshot of the
                               local power monitor: live wattage per source
                               (RAPL / GPUs / baseline), the 5-minute sample
-                              window, and the integrated lifetime energy
-                              since monitoring began on this host
+                              window, the integrated lifetime energy since
+                              monitoring began on this host, and the energy of
+                              the current month (reset on the 1st)
      PUT  /api/power           update the rate and/or the baseline wattage
                               ({rate, baseline_w}); partial bodies merge
                               with the stored config, sanitized (see
@@ -1793,6 +1794,12 @@ const server = http.createServer((req, res) => {
           sinceMs: snap.lifetime.sinceMs,
           hours: snap.lifetime.hours,
           avgW: snap.lifetime.avgW,
+        },
+        month: {
+          j: snap.month.j,
+          kwh: snap.month.kwh,
+          usd: snap.month.kwh * cfg.rate.usdPerKwh,
+          sinceMs: snap.month.sinceMs,
         },
         samples: snap.samples,
       });

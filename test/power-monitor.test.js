@@ -8,7 +8,10 @@
  *     capabilities dropped, host /sys read-only, all GPUs requested);
  *   - a host with neither (a VM): the GPU request is refused, the sampler
  *     reports nothing, so it is removed and CPU/GPU rows carry their notes;
- *   - every host always reports CPU, GPU and baseline rows.
+ *   - every host always reports CPU, GPU and baseline rows;
+ *   - the month-to-date accumulator: it is seeded from the monitored average
+ *     when a state file predates it, keeps counting within a month, is
+ *     dropped when the month rolls over, and is persisted with the state.
  *
  *   node test/power-monitor.test.js
  */
@@ -161,6 +164,64 @@ async function waitFor(fn, what) {
     const s3 = m3.snapshot();
     await m3.stop();
     assert.deepStrictEqual(s3.sources.map((s) => s.kind), ['cpu', 'gpu', 'baseline']);
+
+    /* ---- month-to-date accumulator ----
+       The second accumulator tracks the energy of the current month and
+       resets on the 1st, so the portal can report spend month to month. */
+    const monthDir = fs.mkdtempSync(path.join(dir, 'month-'));
+    const now = Date.now();
+    const monthStart = new Date(new Date(now).getFullYear(), new Date(now).getMonth(), 1).getTime();
+    const installedAtMs = now - 40 * 86400000;
+    const lifetimeJ = 232096126; // ~64 kWh, as recorded on the real deployment
+    const runMonth = async (fields) => {
+      fs.writeFileSync(path.join(monthDir, 'power-state.json'), JSON.stringify({
+        version: 1, installed_at_ms: installedAtMs, last_tick_ms: null,
+        lifetime_j: lifetimeJ, rapl: {}, ...fields,
+      }));
+      const m = monitorFor(fakeDocker({ blocks: [] }), monthDir, { sampler: false });
+      m.start();
+      await sleep(80);
+      const snap = m.snapshot();
+      await m.stop();
+      return snap;
+    };
+
+    // A state file written before month tracking: the elapsed part of the
+    // current month is backfilled from the monitored average, never zero.
+    const backfilled = await runMonth({});
+    assert.strictEqual(backfilled.month.sinceMs, monthStart, 'the month starts on the 1st');
+    const elapsed = now - monthStart, total = now - installedAtMs;
+    assert.ok(backfilled.month.j > 0, 'a mid-month upgrade does not open the figure at zero');
+    assert.ok(backfilled.month.j <= backfilled.lifetime.j, 'the month never exceeds the lifetime total');
+    assert.ok(Math.abs(backfilled.month.j - lifetimeJ * elapsed / total) < lifetimeJ * 0.02,
+      'the backfill is the lifetime average over the elapsed part of the month');
+    const saved = JSON.parse(fs.readFileSync(path.join(monthDir, 'power-state.json'), 'utf8'));
+    assert.strictEqual(saved.month_start_ms, monthStart);
+    assert.ok(saved.month_j > 0, 'the month accumulator is persisted like the lifetime one');
+
+    // An accumulator already tracking this month keeps counting.
+    const counting = await runMonth({ month_start_ms: monthStart, month_j: 3.6e6 });
+    assert.ok(counting.month.j >= 3.6e6 && counting.month.j < 3.6e6 + 1e5, 'a live month keeps accumulating');
+
+    // A month that has rolled over never carries its old total forward: the
+    // new month is seeded from the average, exactly like one never tracked.
+    const rolled = await runMonth({ month_start_ms: monthStart - 40 * 86400000, month_j: 5e7 });
+    assert.strictEqual(rolled.month.sinceMs, monthStart);
+    assert.ok(Math.abs(rolled.month.j - backfilled.month.j) < backfilled.month.j * 0.02 + 1e3,
+      'the stale month total is dropped, not stacked onto the new month');
+
+    // Monitoring that began inside the current month: the month *is* the lifetime.
+    const freshDir = fs.mkdtempSync(path.join(dir, 'fresh-'));
+    fs.writeFileSync(path.join(freshDir, 'power-state.json'), JSON.stringify({
+      version: 1, installed_at_ms: Math.max(monthStart, now - 3600000), last_tick_ms: null,
+      lifetime_j: lifetimeJ, rapl: {},
+    }));
+    const fresh = monitorFor(fakeDocker({ blocks: [] }), freshDir, { sampler: false });
+    fresh.start();
+    await sleep(80);
+    const sFresh = fresh.snapshot();
+    await fresh.stop();
+    assert.ok(Math.abs(sFresh.month.j - sFresh.lifetime.j) < 1, 'a month that began with monitoring equals the lifetime total');
 
     console.log('power-monitor host sampler: ok');
   } finally {

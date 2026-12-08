@@ -333,11 +333,12 @@ header .iconbtn[aria-expanded=true]{border-color:var(--accent);background:rgba(v
 .sp-field input,.sp-field select{min-width:0;max-width:100%}
 .slot-menu{max-width:min(270px,calc(var(--page-width) - 48px))}
 #powerPanel{font-size:14px}
-.power-summary{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.power-summary{display:grid;grid-template-columns:1fr 1fr 1fr;gap:24px}
 .power-summary > div{min-width:0}
 .power-label{font-size:14px;margin:0 0 4px;font-weight:500}
-.power-cost{display:block;font-size:28px;line-height:1.25;font-weight:600;font-variant-numeric:tabular-nums}
-.power-projection{font-size:22px}
+/* Every figure in the summary row shares this one size; the row is three
+   columns, so a long total wraps inside its column rather than widening it. */
+.power-cost{display:block;font-size:28px;line-height:1.25;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .power-caption{color:var(--muted);font-size:13px;margin-top:4px;overflow-wrap:anywhere}
 .power-rate{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:12px 0;margin:12px 0 18px;border-block:1px solid var(--line);font-size:13px}
 .power-rate a{color:var(--text);text-decoration:underline;text-underline-offset:3px}
@@ -464,7 +465,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[t
   <main id="compactContent" aria-label="Compact overview">
     <div class="compact-metrics">
       <div><div class="compact-label">Power now</div><strong id="compactWatts" class="compact-value">—</strong><div id="compactHourly" class="compact-caption"></div></div>
-      <div><div class="compact-label">Est. cost to date</div><strong id="compactCost" class="compact-value">—</strong><div id="compactSince" class="compact-caption">Since monitoring began</div></div>
+      <div><div class="compact-label">Cost this month</div><strong id="compactMonthCost" class="compact-value">—</strong><div id="compactMonthSince" class="compact-caption">Since the 1st</div></div>
     </div>
     <p id="compactPowerStatus" role="status">Loading power readings…</p>
     <div class="compact-services-head"><h2>Services</h2><span id="compactCount"></span></div>
@@ -481,8 +482,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[t
     <section id="powerPanel" aria-label="Power and cost">
       <p id="powerStatus" role="status">Loading power readings…</p>
       <div class="power-summary">
+        <div><h2 class="power-label">Estimated next 30 days</h2><strong id="powerProjection" class="power-cost">—</strong><div id="powerDaily" class="power-caption">At the monitored average</div></div>
+        <div><h2 class="power-label">Total cost this month</h2><strong id="powerMonthCost" class="power-cost">—</strong><div id="powerMonthSince" class="power-caption">Since the 1st</div></div>
         <div><h2 class="power-label">Estimated cost to date</h2><strong id="powerCost" class="power-cost">—</strong><div id="powerSince" class="power-caption">Since monitoring began</div></div>
-        <div><h2 class="power-label">Estimated next 30 days</h2><strong id="powerProjection" class="power-cost power-projection">—</strong><div id="powerDaily" class="power-caption">At the monitored average</div></div>
       </div>
       <div class="power-rate">
         <span>At current rate:</span><span id="powerRateValue">—</span><a id="powerRateSource" class="hidden" target="_blank" rel="noopener">Rate source</a>
@@ -3703,15 +3705,17 @@ let refreshActivity = () => {};
 /* ---- Power / efficiency panel -----------------------------------------
    Permanent cost-first summary. Values update in place, so polling never
    recreates the rate form or steals its focus. Projections use the measured
-   lifetime average, never the instantaneous draw. */
+   lifetime average, never the instantaneous draw. The month figure is the
+   energy the monitor has recorded since the 1st, so it resets monthly. */
 function powerViewModel(data) {
-  const d = data || {}, lt = d.lifetime || {}, rate = d.rate || {};
+  const d = data || {}, lt = d.lifetime || {}, mo = d.month || {}, rate = d.rate || {};
   const valid = (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0;
   const price = valid(rate.usdPerKwh) ? rate.usdPerKwh : null;
   const average = valid(lt.avgW) && typeof lt.hours === 'number' && Number.isFinite(lt.hours) && lt.hours > 0 ? lt.avgW : null;
   const daily = price !== null && average !== null ? average / 1000 * 24 * price : null;
   return {
     cost: price !== null && valid(lt.kwh) ? lt.kwh * price : null,
+    monthCost: price !== null && valid(mo.kwh) ? mo.kwh * price : null,
     daily, monthly: daily === null ? null : daily * 30,
     watts: valid(d.totalW) ? d.totalW : null,
     hourly: price !== null && valid(d.totalW) ? d.totalW / 1000 * price : null
@@ -3776,17 +3780,24 @@ function powerViewModel(data) {
   }
 
   function renderPower() {
-    const v = powerViewModel(data), lt = data && data.lifetime || {}, rate = data && data.rate || {};
+    const v = powerViewModel(data), lt = data && data.lifetime || {}, mo = data && data.month || {}, rate = data && data.rate || {};
     el('powerStatus').textContent = failed ? (data ? 'Power readings are stale · last received ' + new Date(lastSuccess).toLocaleTimeString() + '. Retrying…' : 'Power readings unavailable. Retrying…') : data ? '' : 'Loading power readings…';
     el('powerCost').textContent = money(v.cost);
-    el('compactCost').textContent = money(v.cost);
+    const monthStart = Number.isFinite(mo.sinceMs) ? new Date(mo.sinceMs) : null;
+    const monthSince = monthStart ? 'Since ' + monthStart.toLocaleDateString([], {month:'short',day:'numeric'}) : 'Since the 1st';
+    const monthSinceTitle = monthStart ? monthStart.toLocaleString() : '';
+    el('powerMonthCost').textContent = money(v.monthCost);
+    el('powerMonthSince').textContent = monthSince;
+    el('powerMonthSince').title = monthSinceTitle;
+    el('compactMonthCost').textContent = money(v.monthCost);
+    el('compactMonthSince').textContent = monthSince;
+    el('compactMonthSince').title = monthSinceTitle;
     el('compactWatts').textContent = watts(v.watts);
     el('compactHourly').textContent = money(v.hourly) + '/h at this draw';
-    el('compactSince').textContent = Number.isFinite(lt.sinceMs) ? 'Since ' + new Date(lt.sinceMs).toLocaleDateString([], {month:'short',day:'numeric'}) : 'Since monitoring began';
-    el('compactSince').title = Number.isFinite(lt.sinceMs) ? new Date(lt.sinceMs).toLocaleString() : '';
-    el('compactPowerStatus').textContent = failed ? (data ? 'Power readings stale · retrying…' : 'Power readings unavailable · retrying…') : data ? (v.watts === null || v.cost === null ? 'Some power readings unavailable' : '') : 'Loading power readings…';
-    const since = Number.isFinite(lt.sinceMs) ? new Date(lt.sinceMs).toLocaleString([], { year:'numeric', month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' }) : null;
-    el('powerSince').textContent = (since ? 'Since ' + since : 'Since monitoring began') + (Number.isFinite(lt.kwh) ? ' · ' + lt.kwh.toFixed(3) + ' kWh' : '');
+    el('compactPowerStatus').textContent = failed ? (data ? 'Power readings stale · retrying…' : 'Power readings unavailable · retrying…') : data ? (v.watts === null || v.monthCost === null ? 'Some power readings unavailable' : '') : 'Loading power readings…';
+    const lifetimeStart = Number.isFinite(lt.sinceMs) ? new Date(lt.sinceMs) : null;
+    el('powerSince').textContent = (lifetimeStart ? 'Since ' + lifetimeStart.toLocaleDateString([], { year:'numeric', month:'short', day:'numeric' }) : 'Since monitoring began') + (Number.isFinite(lt.kwh) ? ' · ' + lt.kwh.toFixed(3) + ' kWh' : '');
+    el('powerSince').title = lifetimeStart ? lifetimeStart.toLocaleString() : '';
     el('powerProjection').textContent = money(v.monthly);
     el('powerDaily').textContent = v.daily === null ? 'Waiting for a monitored average' : money(v.daily) + '/day · at the monitored average';
     el('powerWatts').textContent = watts(v.watts);
