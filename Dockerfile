@@ -18,10 +18,10 @@ RUN set -eux; \
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && chmod -R a+rX node_modules
-COPY server.js power-monitor.js wallpaper-images.js index.html labels.json star.svg ./
+COPY server.js system-metrics.js power-monitor.js wallpaper-images.js index.html labels.json star.svg ./
 # Release archives may be extracted with a restrictive umask. Keep the files
 # readable when a deployment runs the container as a non-root UID.
-RUN chmod 644 package*.json server.js power-monitor.js wallpaper-images.js index.html labels.json star.svg
+RUN chmod 644 package*.json server.js system-metrics.js power-monitor.js wallpaper-images.js index.html labels.json star.svg
 ENV PORT=80 DOCKER_SOCKET=/var/run/docker.sock DATA_DIR=/data
 EXPOSE 80
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \

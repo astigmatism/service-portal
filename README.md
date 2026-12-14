@@ -77,6 +77,18 @@ on every request. No reconfiguration, no restart for discovery.
   ephemeral pings: they stack bottom-left, failures stay until dismissed, everything else fades
   after 6 s — a faded toast loses nothing because the panel holds the record.
 
+## Linux host readings and LAN discovery
+
+For a trusted LAN, enable the optional `compose.metrics.yaml` overlay alongside your existing Compose file. Set `PORTAL_MACHINE` to a unique Linux host name, `PORTAL_LAN_IP` to the host interface's private IPv4 address and `SERVICE_PORT` to 80. The sampler and portal must use the same build. Keep these options in the deployment configuration for subsequent updates.
+
+`GET /api/system` serves a single read-only JSON sample with schema `service-portal.system.v1`. It returns 503 while the sampler is unavailable or more than five seconds behind. It returns 405 on other methods. The API is readable on the same network as the portal. It does not expose process lists, logins or command execution.
+
+The unprivileged sampler uses Linux host networking to measure exactly the interface carrying the selected address. It has no Docker socket, added capabilities or HTTP listener. It replaces one JSON file in a 1 MiB RAM volume every second. Only the sampler can write it. The portal adds measured CPU and GPU watts when available. Estimated baseline power is excluded.
+
+The sample contains the host name, IPv4 address, UTC milliseconds, CPU percentages and logical cores, load averages, RAM and swap in bytes, uptime in seconds, LAN and whole-disk rates in bytes per second, available hardware temperatures in degrees Celsius, and optional component watts. Missing values are null or absent.
+
+Every five seconds the sampler announces the literal schema name on IPv4 multicast group `239.255.74.72`, port `42836`, with a one-hop lifetime. The announcement carries no readings. A local client checks the fixed API on the sender at port 80 before offering the host. Reserve unique host names and keep the endpoint inside the home network.
+
 ## Routes
 
 | Path | Response |

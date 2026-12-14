@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { createWallpaperImages, serveImage, attachmentDisposition } = require('./wallpaper-images');
 const { createPowerMonitor } = require('./power-monitor');
+const systemMetrics = require('./system-metrics');
 
 const PORT = parseInt(process.env.PORT || '80', 10);
 const SOCKET = process.env.DOCKER_SOCKET || '/var/run/docker.sock';
@@ -1688,6 +1689,19 @@ const server = http.createServer((req, res) => {
   } catch {
     pathname = req.url;
     searchParams = new URLSearchParams();
+  }
+
+  if (pathname === '/api/system') {
+    if (req.method !== 'GET') {
+      res.setHeader('Allow', 'GET');
+      return sendJson(res, 405, { error: 'method not allowed' });
+    }
+    let current;
+    try {
+      current = systemMetrics.latest(powerMonitor.snapshot());
+    } catch { /* optional sampler may be starting or disabled */ }
+    if (!current) return sendJson(res, 503, { error: 'host readings unavailable' });
+    return sendJson(res, 200, current);
   }
 
   if (pathname === '/api/services') {

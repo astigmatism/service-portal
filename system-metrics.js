@@ -1,0 +1,156 @@
+'use strict';
+
+// The sampler runs as a separate, unprivileged process in the Linux host's
+// network namespace. Only its latest aggregate sample crosses into the portal.
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const dgram = require('node:dgram');
+const { performance } = require('node:perf_hooks');
+const SCHEMA = 'service-portal.system.v1';
+const GROUP = '239.255.74.72';
+const PORT = 42836;
+const file = '/run/portal-metrics/latest.json';
+const read = p => fs.readFileSync(p, 'utf8').trim();
+const number = x => Number.isFinite(x) ? x : null;
+
+function cpuCounters(text) {
+  const out = {};
+  for (const row of text.split('\n')) {
+    if (!/^cpu\d*\s/.test(row)) continue;
+    const [name, ...fields] = row.trim().split(/\s+/);
+    // guest and guest_nice are already counted in user and nice.
+    const counters = fields.slice(0,8).map(Number);
+    out[name] = [counters.reduce((a,b) => a+b, 0), counters[3]+counters[4]];
+  }
+  return out;
+}
+
+function cpuPercent(before, now) {
+  if (!before || !now) return null;
+  const ticks = now[0] - before[0], idle = now[1] - before[1];
+  if (ticks <= 0 || idle < 0) return null;
+  return number(Math.round(1000 * Math.max(0, Math.min(1, 1 - idle/ticks))) / 10);
+}
+
+function network(text, iface) {
+  const line = text.split('\n').find(l => l.split(':')[0].trim() === iface);
+  if (!line) return [null, null];
+  const values = line.split(':')[1].trim().split(/\s+/);
+  return [number(Number(values[0])), number(Number(values[8]))];
+}
+
+function diskIO(text) {
+  let count = 0, rd = 0, wr = 0;
+  for (const line of text.split('\n')) {
+    const f = line.trim().split(/\s+/);
+    if (!/^(sd[a-z]+|vd[a-z]+|xvd[a-z]+|nvme\d+n\d+|mmcblk\d+)$/.test(f[2])) continue;
+    count++;
+    rd += Number(f[5]) * 512;
+    wr += Number(f[9]) * 512;
+  }
+  return count ? [number(rd),number(wr)] : [null,null];
+}
+
+function memory(text) {
+  const fields = Object.fromEntries(text.split('\n').map(row => {
+    const [k,v] = row.split(/:\s+/);
+    return [k, parseInt(v,10) * 1024];
+  }));
+  return {total:fields.MemTotal,used:fields.MemTotal - fields.MemAvailable,
+    swapTotal:fields.SwapTotal,swapUsed:fields.SwapTotal-fields.SwapFree};
+}
+
+function temperatures() {
+  const root = '/sys/class/hwmon';
+  const values = [];
+  if (!fs.existsSync(root)) return values;
+  for (const dir of fs.readdirSync(root)) {
+    try {
+      const base = path.join(root,dir);
+      const chip = read(path.join(base,'name'));
+      if (!['coretemp','k10temp','zenpower','cpu_thermal','nvme','amdgpu'].includes(chip)) continue;
+      for (const f of fs.readdirSync(base).filter(s => /^temp\d+_input$/.test(s))) {
+        const label = path.join(base, f.replace('_input','_label'));
+        const name = fs.existsSync(label) ? read(label) : f.split('_')[0];
+        const c = Number(read(path.join(base, f)))/1000;
+        if (Number.isFinite(c) && c > -50 && c < 200) values.push({chip, name:name.slice(0,42), c});
+        if (values.length >= 128) return values;
+      }
+    } catch { /* sensors are optional and may disappear */ }
+  }
+  return values;
+}
+
+function capture(iface) {
+  return {at:performance.now(),cpu:cpuCounters(read('/proc/stat')),
+    net:network(read('/proc/net/dev'),iface),disk:diskIO(read('/proc/diskstats'))};
+}
+
+function pairRate(a,b,dt) {
+  return b.map((v,i) => v == null || a[i] == null || v < a[i] || dt <= 0 ?
+    null : number(Math.round((v-a[i])/dt)));
+}
+
+function measured(previous,current) {
+  const seconds = (current.at - previous.at)/1000;
+  const [rx,tx] = pairRate(previous.net,current.net,seconds);
+  const [diskRead,diskWrite] = pairRate(previous.disk,current.disk,seconds);
+  const cores = {};
+  for (const key of Object.keys(current.cpu)) {
+    if (key !== 'cpu') cores[key.slice(3)] = cpuPercent(previous.cpu[key],current.cpu[key]);
+  }
+  return {cpu:cpuPercent(previous.cpu.cpu,current.cpu.cpu),cores,rx,tx,diskRead,diskWrite};
+}
+
+function selectInterface(ip) {
+  for (const [name,addrs] of Object.entries(os.networkInterfaces())) {
+    if (addrs.some(a => !a.internal && a.family === 'IPv4' && a.address === ip)) return name;
+  }
+  throw new Error('PORTAL_LAN_IP must be a local LAN address');
+}
+
+function run() {
+  const host = process.env.PORTAL_MACHINE;
+  const ip = process.env.PORTAL_LAN_IP;
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9.-]{0,62}$/.test(host || '')) throw new Error('configure PORTAL_MACHINE');
+  const iface = selectInterface(ip);
+  const socket = dgram.createSocket('udp4');
+  socket.on('error', () => console.warn('LAN announcement unavailable'));
+  socket.bind(0,ip,()=>{
+    socket.setMulticastInterface(ip);
+    socket.setMulticastTTL(1);
+    socket.setMulticastLoopback(true);
+    const announce = () => socket.send(SCHEMA,PORT,GROUP);
+    announce();
+    setInterval(announce,5000);
+  });
+  let prev = capture(iface);
+  setInterval(()=>{
+    try {
+      const now = capture(iface);
+      if (now.at - prev.at > 5000) { prev = now; return; }
+      const sample = {schema:SCHEMA,host,ip,t:Date.now(),interfaces:[iface],
+        ...measured(prev,now),...memory(read('/proc/meminfo')),
+        load:read('/proc/loadavg').split(/\s+/).slice(0,3).map(Number),
+        uptime:Math.floor(parseFloat(read('/proc/uptime'))),temperatures:temperatures()};
+      prev = now;
+      fs.writeFileSync(file+'.new', JSON.stringify(sample), {mode:0o644});
+      fs.renameSync(file+'.new',file);
+    } catch { console.warn('system sample unavailable'); }
+  },1000);
+}
+
+function latest(power, source=file) {
+  const s = JSON.parse(read(source));
+  if (s.schema !== SCHEMA || !Number.isFinite(s.t) || Math.abs(Date.now()-s.t)>5000) return null;
+  const watts = kind => {
+    const values = power.sources.filter(d=>d.kind===kind && Number.isFinite(d.w)).map(d=>d.w);
+    return values.length ? Math.round(values.reduce((a,b)=>a+b,0)*10)/10 : null;
+  };
+  // Keep measured component watts distinct from the configured baseline.
+  return {...s,cpuWatts:watts('rapl'),gpuWatts:watts('gpu')};
+}
+
+if (require.main === module) run();
+module.exports = {cpuCounters,network,memory,diskIO,measured,latest,SCHEMA};
