@@ -4,7 +4,34 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const {cpuCounters,network,diskIO,memory,measured,latest,SCHEMA} = require('../system-metrics');
+const {cpuCounters,cpuDetails,indexCoreSensors,network,diskIO,memory,measured,latest,SCHEMA} = require('../system-metrics');
+
+test('matches sparse core IDs, hyperthreads and repeated IDs on different sockets',()=>{
+  const sensors = new Map();
+  for (const socket of [1,0]) indexCoreSensors(sensors,[
+    {chip:'coretemp',name:'Core 8',c:42+socket},
+    {chip:'coretemp',name:'Package id '+socket,c:60}
+  ]);
+  const info = [0,1,2,3,4].map(i => 'processor\t: '+i+'\nmodel name : Test  CPU\ncpu MHz : '+ (1200.4+i)+
+    '\nphysical id : '+i%2+'\ncore id : '+(i === 3 ? 12 : 8)).join('\n\n');
+  assert.deepEqual(cpuDetails(info,{0:10,1:0,2:30,3:null},sensors),{
+    cpuModel:'Test CPU',physicalCores:3,coreMHz:{0:1200,1:1201,2:1202,3:1203},
+    coreTemperatures:{0:42,1:43,2:42}
+  });
+});
+
+test('missing topology or ambiguous sensors do not fabricate temperatures or speeds',()=>{
+  const sensors = new Map();
+  const core = {chip:'coretemp',name:'Core 0',c:35};
+  indexCoreSensors(sensors,[core]);
+  assert.equal(sensors.size,0);
+  indexCoreSensors(sensors,[core,core,{chip:'coretemp',name:'Package id 0',c:41}]);
+  const info = 'processor: 0\nphysical id: 0\ncore id: 0\ncpu MHz: invalid\n\nprocessor: 1';
+  const result = cpuDetails(info,{0:1,1:1},sensors);
+  assert.equal(result.physicalCores,null);
+  assert.deepEqual(result.coreTemperatures,{});
+  assert.deepEqual(result.coreMHz,{});
+});
 
 test('host CPU excludes duplicate guest time, accounts for IO wait and hotplug', () => {
   const a = cpuCounters('cpu  100 0 0 100 0 0 0 0 20 0\ncpu0 100 0 0 100 0 0 0 0 20 0');

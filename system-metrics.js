@@ -61,7 +61,46 @@ function memory(text) {
     swapTotal:fields.SwapTotal,swapUsed:fields.SwapTotal-fields.SwapFree};
 }
 
-function temperatures() {
+// A core number is only unique inside its socket. Keep the hwmon device
+// together until its package label has been read, regardless of file order.
+function indexCoreSensors(index, group) {
+  const packages = group.filter(s => s.chip === 'coretemp' && /^Package id \d+$/.test(s.name));
+  if (packages.length !== 1) return;
+  const socket = packages[0].name.split(' ').pop();
+  for (const sensor of group) {
+    const core = /^Core (\d+)$/.exec(sensor.name);
+    if (!core || sensor.chip !== 'coretemp') continue;
+    const key = socket + '/' + core[1];
+    index.set(key,index.has(key) ? null : sensor.c);
+  }
+}
+
+function cpuDetails(text,cores,sensors) {
+  const coreMHz = {}, coreTemperatures = {}, physical = new Set();
+  let cpuModel, identified = 0;
+  for (const block of text.split(/\n\s*\n/)) {
+    const fields = {};
+    for (const [,key,value] of block.matchAll(/^(processor|model name|cpu MHz|physical id|core id)[ \t]*:[ \t]*(.+)$/gm))
+      fields[key] = value.trim();
+    const id = fields.processor;
+    if (!Object.hasOwn(cores,id)) continue;
+    const model = fields['model name'];
+    if (model && /^[ -~]+$/.test(model)) cpuModel ||= model.replace(/\s+/g,' ').slice(0,96);
+    const mhz = Number(fields['cpu MHz']);
+    if (mhz > 0 && mhz <= 100000) coreMHz[id] = Math.round(mhz);
+    const socket = fields['physical id'], core = fields['core id'];
+    if (!/^\d+$/.test(socket) || !/^\d+$/.test(core)) continue;
+    const key = socket + '/' + core;
+    physical.add(key);
+    identified++;
+    const temp = sensors.get(key);
+    if (Number.isFinite(temp)) coreTemperatures[id] = temp;
+  }
+  const physicalCores = identified && identified === Object.keys(cores).length ? physical.size : null;
+  return {cpuModel,physicalCores,coreMHz,coreTemperatures};
+}
+
+function temperatures(sensors) {
   const root = '/sys/class/hwmon';
   const values = [];
   if (!fs.existsSync(root)) return values;
@@ -70,13 +109,16 @@ function temperatures() {
       const base = path.join(root,dir);
       const chip = read(path.join(base,'name'));
       if (!['coretemp','k10temp','zenpower','cpu_thermal','nvme','amdgpu'].includes(chip)) continue;
+      const start = values.length;
       for (const f of fs.readdirSync(base).filter(s => /^temp\d+_input$/.test(s))) {
+        if (values.length >= 128) break;
         const label = path.join(base, f.replace('_input','_label'));
         const name = fs.existsSync(label) ? read(label) : f.split('_')[0];
         const c = Number(read(path.join(base, f)))/1000;
         if (Number.isFinite(c) && c > -50 && c < 200) values.push({chip, name:name.slice(0,42), c});
-        if (values.length >= 128) return values;
       }
+      if (chip === 'coretemp') indexCoreSensors(sensors,values.slice(start));
+      if (values.length >= 128) return values;
     } catch { /* sensors are optional and may disappear */ }
   }
   return values;
@@ -130,10 +172,14 @@ function run() {
     try {
       const now = capture(iface);
       if (now.at - prev.at > 5000) { prev = now; return; }
+      const sensors = new Map();
       const sample = {schema:SCHEMA,host,ip,t:Date.now(),interfaces:[iface],
         ...measured(prev,now),...memory(read('/proc/meminfo')),
         load:read('/proc/loadavg').split(/\s+/).slice(0,3).map(Number),
-        uptime:Math.floor(parseFloat(read('/proc/uptime'))),temperatures:temperatures()};
+        uptime:Math.floor(parseFloat(read('/proc/uptime'))),temperatures:temperatures(sensors)};
+      try {
+        Object.assign(sample,cpuDetails(read('/proc/cpuinfo'),sample.cores,sensors));
+      } catch { /* CPU topology and clocks are optional. */ }
       prev = now;
       fs.writeFileSync(file+'.new', JSON.stringify(sample), {mode:0o644});
       fs.renameSync(file+'.new',file);
@@ -153,4 +199,4 @@ function latest(power, source=file) {
 }
 
 if (require.main === module) run();
-module.exports = {cpuCounters,network,memory,diskIO,measured,latest,SCHEMA};
+module.exports = {cpuCounters,cpuDetails,indexCoreSensors,network,memory,diskIO,measured,latest,SCHEMA};
