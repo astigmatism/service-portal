@@ -137,6 +137,33 @@ async function waitFor(fn, what) {
     assert.ok(gpuHost.calls.some((c) => c.method === 'DELETE' && c.pathname.startsWith('/containers/sampler1')),
       'the sampler is removed when the monitor stops');
 
+    const firstUuid = 'GPU-11111111-2222-3333-4444-555555555555';
+    const secondUuid = 'GPU-66666666-7777-8888-9999-aaaaaaaaaaaa';
+    const block = 'G 1, NVIDIA B, N/A, 0, 39, 5, 8192, ' + secondUuid + '\n' +
+      'G 0, NVIDIA A, 218.51, 93, 67.50, 13512, 16303, ' + firstUuid + '\n';
+    const detail = fakeDocker({blocks:[block]});
+    let age = 0;
+    const live = monitorFor(detail, path.join(dir,'gpu'), {liveGpu:true, uptime:()=>detail.uptime()+age});
+    live.start();
+    await waitFor(()=>live.snapshot().gpus.length === 2,'two live GPUs');
+    const cards = live.snapshot().gpus;
+    assert.ok(detail.specs[0].Env.includes('PERIOD=1'));
+    assert.ok(detail.specs[0].Env.includes('DETAIL=1'));
+    assert.strictEqual(cards[0].used,13512 * 1048576);
+    assert.strictEqual(cards[0].total,16303 * 1048576);
+    assert.strictEqual(cards[0].temperature,67.5);
+    assert.strictEqual(cards[0].utilization,93);
+    assert.strictEqual(cards[0].watts,218.51);
+    assert.strictEqual(cards[1].watts,null);
+    assert.strictEqual(cards[1].utilization,0);
+    assert.notStrictEqual(cards[0].id,cards[1].id);
+    assert.ok(!JSON.stringify(cards).includes(firstUuid));
+    const reordered = parseSamplerBlocks('S 10\n'+block.replace('G 0,','G 2,')+'E\n');
+    assert.strictEqual(reordered[0].gpus[1].id,cards[0].id);
+    age = 6;
+    assert.deepStrictEqual(live.snapshot().gpus,[]);
+    await live.stop();
+
     /* ---- host with no RAPL and no NVIDIA toolkit (a VM) ---- */
     fs.rmSync(path.join(dir, 'power-state.json'), { force: true });
     const vm = fakeDocker({ gpuRefused: true, blocks: [''] });

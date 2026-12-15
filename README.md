@@ -87,6 +87,8 @@ The unprivileged sampler uses Linux host networking to measure exactly the inter
 
 The sample contains the host name, IPv4 address, UTC milliseconds, CPU percentages and logical cores, load averages, RAM and swap in bytes, uptime in seconds, LAN and whole-disk rates in bytes per second, available hardware temperatures in degrees Celsius, and optional component watts. Missing values are null or absent.
 
+When the metrics volume is attached, the existing hardware power sampler reads all NVIDIA cards together about once per second. The portal keeps its five-second power chart and persistence interval. The `gpus` array gives each card's stable hashed ID, driver index, name, utilization percentage, temperature in °C, board watts, and used and total VRAM in bytes. Missing measurements are null. After five seconds without a fresh GPU reading the array is empty. The system sampler requires no additional GPU access. The existing `gpuWatts` value remains the sum of available card power readings.
+
 Every five seconds the sampler announces the literal schema name on IPv4 multicast group `239.255.74.72`, port `42836`, with a one-hop lifetime. The announcement carries no readings. A local client checks the fixed API on the sender at port 80 before offering the host. Reserve unique host names and keep the endpoint inside the home network.
 
 ## Routes

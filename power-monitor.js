@@ -20,12 +20,13 @@
 // root, with the host /sys bound read-only, no network, a read-only root
 // filesystem and every capability dropped, plus the GPUs when the host has
 // the NVIDIA toolkit (the toolkit injects the host's nvidia-smi; the image
-// is glibc-based so it can run). The sampler prints one reading block every
-// 5 s and exits after ~15 min; the portal reads its log and starts a fresh
+// is glibc-based so it can run). The sampler prints one block every five
+// seconds (one with live system metrics) and exits after about 15 min.
+// The portal reads its log and starts a fresh
 // one, which is also when GPU detection is retried. A host that exposes
 // neither source gets a re-check every 15 min instead of a running sampler.
 //
-// Energy is integrated between 5 s ticks and persisted to a JSON file so
+// Energy is integrated between ticks and persisted every five seconds so
 // lifetime totals survive portal restarts (the RAPL counter keeps counting
 // while the portal is down, so that CPU energy is still captured). Totals
 // are estimates to the extent they include the baseline: there is no
@@ -35,6 +36,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { createHash } = require('node:crypto');
 
 const TICK_MS = 5000;
 const WINDOW_SAMPLES = 61;               // 5-minute rolling window
@@ -54,6 +56,8 @@ const CPU_NONE_NOTE = 'not measurable on this host';
 // Q <zone> unreadable / G <nvidia-smi csv> / X <nvidia-smi error> / E
 const SAMPLER_SCRIPT = [
   'i=0',
+  'fields=index,name,power.draw',
+  'if [ "$DETAIL" = 1 ]; then fields=$fields,utilization.gpu,temperature.gpu,memory.used,memory.total,uuid; fi',
   'while [ "$i" -lt "$ITER" ]; do',
   '  i=$((i+1))',
   '  read up _ < /proc/uptime',
@@ -69,7 +73,7 @@ const SAMPLER_SCRIPT = [
   '    fi',
   '  done',
   '  if [ "$GPU" = 1 ]; then',
-  '    if out=$(nvidia-smi --query-gpu=index,name,power.draw --format=csv,noheader,nounits 2>&1); then',
+  '    if out=$(nvidia-smi --query-gpu="$fields" --format=csv,noheader,nounits 2>&1); then',
   '      printf \'%s\\n\' "$out" | sed \'s/^/G /\'',
   '    else',
   '      printf \'X %s\\n\' "$(printf \'%s\' "$out" | head -n 1)"',
@@ -98,9 +102,22 @@ function parseGpuLine(text) {
   const parts = text.replace(/[\u0000-\u0008]/g, '').split(',').map((p) => p.trim());
   if (parts.length < 3) return null;
   const index = Number(parts[0]);
-  const watts = Number(parts[2]);
-  if (!Number.isInteger(index) || !Number.isFinite(watts)) return null;
-  return { index, name: parts[1] || ('GPU ' + index), watts: Math.max(0, watts) };
+  if (!parts[0] || !Number.isInteger(index) || index < 0) return null;
+  const numeric = (field, low, high) => {
+    const value = Number(parts[field]);
+    return parts[field] && Number.isFinite(value) && value >= low && value <= high ? value : null;
+  };
+  const watts = numeric(2, 0, 100000);
+  const device = { index, name: parts[1] || ('GPU ' + index), watts };
+  if (parts.length < 8) return watts == null ? null : device;
+  // A stable identifier lets a dashboard follow the physical card after a
+  // driver reorders devices. Do not include the raw hardware UUID in the API.
+  if (!/^GPU-[0-9a-f-]{36}$/i.test(parts[7])) return watts == null ? null : device;
+  const id = createHash('sha256').update(parts[7].toLowerCase()).digest('hex').slice(0,16);
+  const total = numeric(6,1,2**24);
+  const used = numeric(5,0,total ?? 2**24);
+  return { ...device, id, utilization:numeric(3,0,100), temperature:numeric(4,-50,200),
+    used:used == null ? null : used * 1048576, total:total == null ? null : total * 1048576 };
 }
 
 // Complete reading blocks from the sampler's log text, oldest first.
@@ -197,9 +214,12 @@ function createPowerMonitor(options) {
   const selfName = options.selfName || '';
   const owner = selfName || 'service-portal';
   const samplerEnabled = options.sampler !== false;
-  const tickMs = options.tickMs || TICK_MS;
+  const liveGpu = options.liveGpu === true;
+  const tickMs = options.tickMs || (liveGpu ? 1000 : TICK_MS);
+  let lastChartMs = 0;
   const uptime = options.uptime || readUptimeSeconds;
-  const samplerPeriodS = options.samplerPeriodS || SAMPLER_PERIOD_S;
+  const samplerPeriodS = options.samplerPeriodS || (liveGpu ? 1 : SAMPLER_PERIOD_S);
+  const iterations = liveGpu ? SAMPLER_ITERATIONS * SAMPLER_PERIOD_S : SAMPLER_ITERATIONS;
 
   let baselineW = options.baselineW;
   let state = loadState(stateFile);
@@ -334,7 +354,8 @@ function createPowerMonitor(options) {
       User: '0:0',
       Entrypoint: ['sh', '-c', SAMPLER_SCRIPT],
       Cmd: [],
-      Env: ['GPU=' + (withGpu ? 1 : 0), 'PERIOD=' + samplerPeriodS, 'ITER=' + SAMPLER_ITERATIONS],
+      Env: ['GPU=' + (withGpu ? 1 : 0), 'PERIOD=' + samplerPeriodS, 'ITER=' + iterations,
+        'DETAIL=' + (liveGpu ? 1 : 0)],
       // Maintenance-labelled so the portal's service list never shows it.
       Labels: { [MAINTENANCE_LABEL]: 'true', [SAMPLER_LABEL]: owner },
       // The image's healthcheck probes the portal's HTTP server, which does
@@ -499,6 +520,9 @@ function createPowerMonitor(options) {
       // CPU energy comes from the counter deltas (applyRaplReading); GPU and
       // baseline are integrated over the tick.
       addEnergy((gpuW + baselineW) * dt);
+      // Keep the existing five-minute chart window and disk write cadence.
+      if (liveGpu && now - lastChartMs < TICK_MS - 100) return;
+      lastChartMs = now;
       samples.push({
         t: now,
         total: round1(cpuW + gpuW + baselineW),
@@ -526,7 +550,7 @@ function createPowerMonitor(options) {
   }
 
   function currentGpuW() {
-    return freshGpus().reduce((sum, d) => sum + d.watts, 0);
+    return freshGpus().reduce((sum, d) => sum + (d.watts ?? 0), 0);
   }
 
   function round1(n) {
@@ -568,7 +592,8 @@ function createPowerMonitor(options) {
     }
     const gpus = freshGpus();
     if (gpus.length) {
-      for (const d of gpus) sources.push({ kind: 'gpu', id: d.index, name: d.name, w: round1(d.watts), note: null });
+      for (const d of gpus) sources.push({ kind: 'gpu', id: d.index, name: d.name,
+        w: d.watts == null ? null : round1(d.watts), note: d.watts == null ? 'power unavailable' : null });
     } else {
       sources.push({ kind: 'gpu', id: 'gpu', name: 'GPU', w: null, note: gpuNote() });
     }
@@ -581,7 +606,8 @@ function createPowerMonitor(options) {
       baselineW,
       totalW: round1(last ? last.total : baselineW),
       cpuAvailable: zones.some((z) => z.w !== null),
-      gpuAvailable: gpus.length > 0,
+      gpuAvailable: gpus.some(d => d.watts != null),
+      gpus: liveGpu && gpu.t !== null && uptime() - gpu.t <= 5 ? gpus.filter(d => d.id) : [],
       sources,
       lifetime: {
         j: state.lifetimeJ,

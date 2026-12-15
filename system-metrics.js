@@ -149,7 +149,7 @@ function latest(power, source=file) {
     return values.length ? Math.round(values.reduce((a,b)=>a+b,0)*10)/10 : null;
   };
   // Keep measured component watts distinct from the configured baseline.
-  return {...s,cpuWatts:watts('rapl'),gpuWatts:watts('gpu')};
+  return {...s,cpuWatts:watts('rapl'),gpuWatts:watts('gpu'),gpus:power.gpus || []};
 }
 
 if (require.main === module) run();

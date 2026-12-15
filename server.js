@@ -1667,6 +1667,7 @@ function sanitizePowerConfig(raw) {
 }
 
 const powerMonitor = createPowerMonitor({
+  liveGpu: fs.existsSync('/run/portal-metrics'),
   stateFile: POWER_STATE_FILE,
   baselineW: POWER_BASELINE_DEFAULT,
   selfName: process.env.SELF_NAME || '',

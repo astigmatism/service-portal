@@ -32,6 +32,9 @@ test('stale snapshots fail closed and estimates never become measured watts',t=>
   write(0);
   assert.equal(latest(power,file).gpuWatts,25);
   assert.equal(latest(power,file).cpuWatts,null);
+  assert.deepEqual(latest(power,file).gpus,[]);
+  power.gpus=[{id:'1111111111111111',watts:10},{id:'2222222222222222',watts:15}];
+  assert.deepEqual(latest(power,file).gpus,power.gpus);
   write(10000);
   assert.equal(latest(power,file),null);
 });
