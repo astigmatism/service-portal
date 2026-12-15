@@ -4,7 +4,25 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const {cpuCounters,cpuDetails,indexCoreSensors,network,diskIO,memory,measured,latest,SCHEMA} = require('../system-metrics');
+const {cpuCounters,cpuDetails,indexCoreSensors,network,diskIO,diskCapacity,memory,measured,latest,SCHEMA} = require('../system-metrics');
+
+test('capacity uses only named host mounts and separates reserved blocks from used space',()=>{
+  const mounts = ['/', '/run/portal-disks/root','/run/portal-disks/root','/run/portal-disks/offline',
+    '/run/portal-disks/data-2','/run/portal-disks/dir/sub','/run/portal-disks/bad'].map(target =>
+      '23 27 8:1 /file ' + target + ' ro - ext4 /dev/sda1 rw').join('\n');
+  const calls = [];
+  const disks = diskCapacity(mounts,target=>{
+    calls.push(target);
+    if (target.endsWith('offline')) throw Error('unmounted');
+    if (target.endsWith('bad')) return {bsize:4096,blocks:0,bfree:0,bavail:0};
+    const free = target.endsWith('root') ? 40 : 0;
+    return {bsize:4096,blocks:100,bfree:free,bavail:Math.max(0,free-5)};
+  });
+  assert.deepEqual(calls.map(p=>path.basename(p)),['root','offline','data-2','bad']);
+  assert.deepEqual(disks,[{id:'root',total:409600,used:245760,available:143360},
+    {id:'data-2',total:409600,used:409600,available:0}]);
+  assert.deepEqual(diskCapacity(''),[]);
+});
 
 test('matches sparse core IDs, hyperthreads and repeated IDs on different sockets',()=>{
   const sensors = new Map();

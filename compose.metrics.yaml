@@ -19,6 +19,13 @@ services:
       PORTAL_LAN_IP: "${PORTAL_LAN_IP:?select the LAN address}"
     volumes:
       - host-sample:/run/portal-metrics
+      # A single file on the host root filesystem is enough for statfs.
+      - type: bind
+        source: /etc/issue
+        target: /run/portal-disks/root
+        read_only: true
+        bind:
+          create_host_path: false
     healthcheck:
       test: ["CMD","node","-e","const s=require('fs').statSync('/run/portal-metrics/latest.json');process.exit(Date.now()-s.mtimeMs<5000?0:1)"]
       interval: 20s

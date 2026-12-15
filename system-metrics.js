@@ -52,6 +52,28 @@ function diskIO(text) {
   return count ? [number(rd),number(wr)] : [null,null];
 }
 
+// Each configured filesystem is represented by one read-only bind mount.
+// Only stat the mounted file. Never use the container's own filesystem.
+function diskCapacity(mounts, stat = fs.statfsSync) {
+  const disks = [];
+  const prefix = '/run/portal-disks/';
+  for (const line of mounts.split('\n')) {
+    const target = line.split(' ',6)[4];
+    if (!target?.startsWith(prefix)) continue;
+    const id = target.slice(prefix.length);
+    if (!/^[a-z][a-z0-9_-]{0,31}$/.test(id) || disks.some(d => d.id === id)) continue;
+    try {
+      const {bsize,blocks,bfree,bavail} = stat(target);
+      const total = bsize * blocks, used = bsize * (blocks - bfree), available = bsize * bavail;
+      if (![total,used,available].every(Number.isSafeInteger) || total <= 0 ||
+          used < 0 || available < 0 || used + available > total) continue;
+      disks.push({id,total,used,available});
+      if (disks.length === 32) break;
+    } catch { /* Missing capacity must not interrupt other telemetry. */ }
+  }
+  return disks;
+}
+
 function memory(text) {
   const fields = Object.fromEntries(text.split('\n').map(row => {
     const [k,v] = row.split(/:\s+/);
@@ -180,6 +202,9 @@ function run() {
       try {
         Object.assign(sample,cpuDetails(read('/proc/cpuinfo'),sample.cores,sensors));
       } catch { /* CPU topology and clocks are optional. */ }
+      try {
+        sample.disks = diskCapacity(read('/proc/self/mountinfo'));
+      } catch { /* No container filesystem fallback. */ }
       prev = now;
       fs.writeFileSync(file+'.new', JSON.stringify(sample), {mode:0o644});
       fs.renameSync(file+'.new',file);
@@ -199,4 +224,4 @@ function latest(power, source=file) {
 }
 
 if (require.main === module) run();
-module.exports = {cpuCounters,cpuDetails,indexCoreSensors,network,memory,diskIO,measured,latest,SCHEMA};
+module.exports = {cpuCounters,cpuDetails,indexCoreSensors,network,memory,diskIO,diskCapacity,measured,latest,SCHEMA};
