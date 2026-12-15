@@ -228,7 +228,7 @@ function createPowerMonitor(options) {
   const cpu = { zones: new Map(), none: false, unreadable: false };
   const gpu = { devices: [], t: null, none: false, error: null };
   const sampler = {
-    id: null, withGpu: false, image: '', startedMs: 0,
+    id: null, withGpu: false, startedMs: 0,
     nextAttemptMs: 0, lastError: null, reaped: false,
   };
   const announced = new Map(); // topic -> last logged message (state-change logging)
@@ -317,18 +317,13 @@ function createPowerMonitor(options) {
   }
 
   async function resolveImage() {
-    if (sampler.image) return;
-    // Our own image: glibc-based, so the host nvidia-smi injected by the
-    // NVIDIA toolkit runs in it.
-    try {
-      if (selfName) {
-        const info = await dockerJson('GET', '/containers/' + encodeURIComponent(selfName) + '/json', null, 5000);
-        if (info && info.Config && info.Config.Image) sampler.image = info.Config.Image;
-      }
-    } catch {
-      // fall through
-    }
-    if (!sampler.image) sampler.image = 'service-portal:latest';
+    if (!selfName) return 'service-portal:latest';
+    // Docker may still be starting at boot. Retry inspection instead of
+    // caching a guessed tag. Prefer the image ID even if the tag has moved.
+    const info = await dockerJson('GET', '/containers/' + encodeURIComponent(selfName) + '/json', null, 5000);
+    const image = info?.Image || info?.Config?.Image;
+    if (!image) throw new Error('Docker did not return the running portal image');
+    return image;
   }
 
   async function removeContainer(id) {
@@ -348,9 +343,9 @@ function createPowerMonitor(options) {
     }
   }
 
-  function samplerSpec(withGpu) {
+  function samplerSpec(image, withGpu) {
     return {
-      Image: sampler.image,
+      Image: image,
       User: '0:0',
       Entrypoint: ['sh', '-c', SAMPLER_SCRIPT],
       Cmd: [],
@@ -375,11 +370,11 @@ function createPowerMonitor(options) {
     };
   }
 
-  async function createAndStart(withGpu) {
+  async function createAndStart(image, withGpu) {
     // A recognisable name in docker ps / Portainer (unique per start, since
     // an AutoRemove'd predecessor may still be going away).
     const name = (owner + '-power-sampler-' + Date.now().toString(36)).replace(/[^A-Za-z0-9_.-]/g, '-').slice(0, 63);
-    const created = await dockerJson('POST', '/containers/create?name=' + encodeURIComponent(name), samplerSpec(withGpu), 15000);
+    const created = await dockerJson('POST', '/containers/create?name=' + encodeURIComponent(name), samplerSpec(image, withGpu), 15000);
     const id = created && created.Id;
     if (!id) throw new Error('docker did not return a container id');
     try {
@@ -392,19 +387,20 @@ function createPowerMonitor(options) {
   }
 
   async function startSampler() {
+    let image;
     try {
-      await resolveImage();
+      image = await resolveImage();
       await reapSamplers();
       let id = null;
       let withGpu = true;
       let gpuReason = null;
       try {
-        id = await createAndStart(true);
+        id = await createAndStart(image, true);
       } catch (err) {
         // No NVIDIA toolkit/driver: the daemon refuses the GPU request.
         withGpu = false;
         gpuReason = err.message;
-        id = await createAndStart(false);
+        id = await createAndStart(image, false);
       }
       sampler.id = id;
       sampler.withGpu = withGpu;
@@ -421,7 +417,7 @@ function createPowerMonitor(options) {
     } catch (err) {
       sampler.id = null;
       sampler.lastError = err.message;
-      sampler.nextAttemptMs = Date.now() + FAILURE_BACKOFF_MS;
+      sampler.nextAttemptMs = Date.now() + (image ? FAILURE_BACKOFF_MS : (options.inspectRetryMs ?? 5000));
       announce('sampler', 'could not start the host sampler: ' + err.message);
       return false;
     }

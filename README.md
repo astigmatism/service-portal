@@ -91,6 +91,8 @@ When the metrics volume is attached, the existing hardware power sampler reads a
 
 Every five seconds the sampler announces the literal schema name on IPv4 multicast group `239.255.74.72`, port `42836`, with a one-hop lifetime. The announcement carries no readings. A local client checks the fixed API on the sender at port 80 before offering the host. Reserve unique host names and keep the endpoint inside the home network.
 
+Set `SELF_NAME` to the portal container name for pinned deployments. The power sampler uses the running portal's image ID. If Docker cannot inspect the container during boot, the portal retries after five seconds. For missing GPU readings, check the GPU source note at `GET /api/power` and confirm that `GET /api/system` includes fresh cards. Deployments without `SELF_NAME` still use `service-portal:latest`.
+
 ## Routes
 
 | Path | Response |

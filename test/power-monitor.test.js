@@ -164,6 +164,35 @@ async function waitFor(fn, what) {
     assert.deepStrictEqual(live.snapshot().gpus,[]);
     await live.stop();
 
+    // At boot the Docker API may not yet be able to inspect the portal.
+    // A deployment with a pinned image need not have a :latest tag at all.
+    const boot = fakeDocker({ blocks: [block] });
+    const image = 'sha256:' + 'a'.repeat(64);
+    let lookups = 0;
+    const restarted = monitorFor(boot, path.join(dir,'recovery'), {
+      liveGpu: true,
+      inspectRetryMs: 50,
+      dockerJson: async (method, pathname, ...rest) => {
+        if (method === 'GET' && pathname === '/containers/portal/json') {
+          lookups++;
+          if (lookups === 1) throw new Error('docker API timed out');
+          if (lookups === 2) return {};
+          return { Image: image, Config: { Image: 'portal:previous-tag' } };
+        }
+        return boot.dockerJson(method, pathname, ...rest);
+      },
+    });
+    restarted.start();
+    try {
+      await waitFor(() => restarted.snapshot().gpus.length === 2, 'automatic recovery after a failed self-inspect');
+      assert.deepStrictEqual(boot.specs.map(spec => spec.Image), [image],
+        'only launch the sampler from the running release, never a guessed image');
+      assert.strictEqual(lookups, 3);
+      assert.strictEqual(restarted.snapshot().gpus[0].id, cards[0].id);
+    } finally {
+      await restarted.stop();
+    }
+
     /* ---- host with no RAPL and no NVIDIA toolkit (a VM) ---- */
     fs.rmSync(path.join(dir, 'power-state.json'), { force: true });
     const vm = fakeDocker({ gpuRefused: true, blocks: [''] });
