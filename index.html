@@ -208,7 +208,7 @@ body[data-sp-glass] #app{backdrop-filter:blur(var(--sp-glass-blur,0px))}
 .sp-status{font-size:12.5px;color:var(--bad);min-height:16px;margin-top:8px;overflow-wrap:anywhere}
 
 /* ===== Responsive Glass page =========================================== */
-:root{--page-margin:24px;--page-width:min(880px,calc(100vw - 48px));--power-gpu:#38d39f;--power-cpu:#5aa7ff;--power-base:#8797ad}
+:root{--page-margin:24px;--page-width:min(880px,calc(100vw - 48px))}
 body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(90deg,rgba(8,14,22,.5),transparent)}
 #app{position:relative;width:var(--page-width);height:auto;max-height:calc(100dvh - 2 * var(--page-margin));margin:var(--page-margin);border:1px solid var(--line);border-radius:16px;background:rgba(var(--panel-rgb),var(--sp-list-alpha,1));box-shadow:0 12px 40px rgba(0,0,0,.14);isolation:isolate}
 header{flex:none;gap:10px;padding:16px 24px;min-height:64px;border-radius:16px 16px 0 0;background:rgba(var(--panel-rgb),.8)}
@@ -332,38 +332,9 @@ header .iconbtn[aria-expanded=true]{border-color:var(--accent);background:rgba(v
 .sp-status:empty{display:none}
 .sp-field input,.sp-field select{min-width:0;max-width:100%}
 .slot-menu{max-width:min(270px,calc(var(--page-width) - 48px))}
-#powerPanel{font-size:14px}
-.power-summary{display:grid;grid-template-columns:1fr 1fr 1fr;gap:24px}
-.power-summary > div{min-width:0}
-.power-label{font-size:14px;margin:0 0 4px;font-weight:500}
-/* Every figure in the summary row shares this one size; the row is three
-   columns, so a long total wraps inside its column rather than widening it. */
-.power-cost{display:block;font-size:28px;line-height:1.25;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.power-caption{color:var(--muted);font-size:13px;margin-top:4px;overflow-wrap:anywhere}
-.power-rate{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:12px 0;margin:12px 0 18px;border-block:1px solid var(--line);font-size:13px}
-.power-rate a{color:var(--text);text-decoration:underline;text-underline-offset:3px}
-.power-rate a:hover{color:var(--accent)}
-#powerRateEdit{margin-left:auto}
-#powerRateForm{display:flex;flex-wrap:wrap;gap:8px;align-items:center;width:100%}
-#powerRateInput{width:120px;max-width:100%;border:1px solid var(--line);background:var(--panel-2);color:var(--text);padding:6px 8px;border-radius:7px;font:inherit}
-#powerRateError{width:100%;color:var(--bad)}
-#powerStatus{color:var(--muted);font-size:13px;margin:0 0 12px}
-#powerStatus:empty{display:none}
-.power-live{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:8px 0 12px}
-#powerWatts{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
-.power-live span{color:var(--muted);font-size:13px}
-#powerHist{display:block;width:100%;height:130px}
-.power-legend{display:flex;flex-wrap:wrap;gap:16px;color:var(--muted);font-size:13px;margin:6px 0 12px}
-.power-legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px}
-.power-sources{display:grid;grid-template-columns:1fr;gap:0 24px}
-.power-source{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px}
-.power-source .source-name{min-width:0;overflow-wrap:anywhere}
-.power-source .source-value{flex-shrink:0;font-variant-numeric:tabular-nums}
-.power-source.unavailable .source-value{flex-shrink:1;text-align:right;color:var(--muted)}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-@container page (min-width:640px){.power-sources{grid-template-columns:1fr 1fr}}
-@container page (max-width:479px){.power-summary{grid-template-columns:1fr;gap:14px}.sidectl{flex-basis:100%;justify-content:flex-start;margin-left:19px}.service-status{margin-left:auto}}
+@container page (max-width:479px){.sidectl{flex-basis:100%;justify-content:flex-start;margin-left:19px}.service-status{margin-left:auto}}
 @container overlay (min-width:640px){.appearance-editor{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 @container overlay (max-width:639px){.sp-slot-toolbar{grid-template-columns:110px minmax(0,1fr)}.sp-slot-actions{grid-column:1}.appearance-slots .sp-nav{justify-self:end}.sp-slot-actions .btn{white-space:nowrap}.sp-slot-actions{width:max-content}.sp-gallery-grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}}
 @container overlay (max-width:349px){.sp-slot-toolbar{grid-template-columns:1fr}.sp-slot-name{grid-column:1}.appearance-slots .sp-nav{grid-column:1;justify-self:start}.sp-position-controls{gap:12px}.sp-effects-card .sp-slider{grid-template-columns:104px minmax(30px,1fr) 30px;gap:5px}.sp-card-head span{font-size:10px}}
@@ -391,13 +362,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[t
 #app.is-compact #viewModeToggle .compact-icon{display:none}
 #app.is-compact #viewModeToggle .expand-icon{display:block}
 #app.is-compact #compactContent{display:flex;flex-direction:column;min-height:0;flex:1;padding:0 20px 18px}
-.compact-metrics{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px 0 12px;flex:none}
-.compact-label{font-size:13px;color:var(--muted);margin-bottom:5px}
-.compact-value{display:block;font-size:22px;line-height:1.25;font-weight:650;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.compact-caption{font-size:12px;color:var(--muted);margin-top:4px;overflow-wrap:anywhere}
-#compactPowerStatus:empty,#compactServiceStatus:empty{display:none}
-#compactPowerStatus,#compactServiceStatus{font-size:12px;color:var(--muted);margin:0 0 8px;overflow-wrap:anywhere}
-.compact-services-head{display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line);padding:12px 0 5px;flex:none}
+#compactServiceStatus:empty{display:none}
+#compactServiceStatus{font-size:12px;color:var(--muted);margin:0 0 8px;overflow-wrap:anywhere}
+.compact-services-head{display:flex;justify-content:space-between;align-items:center;padding:12px 0 5px;flex:none}
 .compact-services-head h2{font-size:13px;margin:0}
 #compactCount{font-size:12px;color:var(--muted)}
 .compact-services-scroll{overflow:auto;min-height:0;scrollbar-width:thin;scrollbar-color:var(--line) transparent;flex:1}
@@ -463,11 +430,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[t
     </button>
   </header>
   <main id="compactContent" aria-label="Compact overview">
-    <div class="compact-metrics">
-      <div><div class="compact-label">Power now</div><strong id="compactWatts" class="compact-value">—</strong><div id="compactHourly" class="compact-caption"></div></div>
-      <div><div class="compact-label">Cost this month</div><strong id="compactMonthCost" class="compact-value">—</strong><div id="compactMonthSince" class="compact-caption">Since the 1st</div></div>
-    </div>
-    <p id="compactPowerStatus" role="status">Loading power readings…</p>
     <div class="compact-services-head"><h2>Services</h2><span id="compactCount"></span></div>
     <div class="compact-services-scroll">
       <p id="compactServiceStatus" role="status">Loading services…</p>
@@ -479,29 +441,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[t
   <button id="compactResizeCorner" class="compact-resize" type="button" aria-label="Resize compact view" aria-describedby="compactResizeHint" title="Drag to resize width and height"></button>
   <span id="compactResizeHint" class="sr-only">Drag to resize. Arrow keys resize by 10 pixels; Shift by 1 pixel. Home restores the default size.</span>
   <main id="pageContent">
-    <section id="powerPanel" aria-label="Power and cost">
-      <p id="powerStatus" role="status">Loading power readings…</p>
-      <div class="power-summary">
-        <div><h2 class="power-label">Estimated cost this month</h2><strong id="powerProjection" class="power-cost">—</strong><div id="powerDaily" class="power-caption">At the monitored average</div></div>
-        <div><h2 class="power-label">Total cost this month</h2><strong id="powerMonthCost" class="power-cost">—</strong><div id="powerMonthSince" class="power-caption">Since the 1st</div></div>
-        <div><h2 class="power-label">Estimated cost to date</h2><strong id="powerCost" class="power-cost">—</strong><div id="powerSince" class="power-caption">Since monitoring began</div></div>
-      </div>
-      <div class="power-rate">
-        <span>At current rate:</span><span id="powerRateValue">—</span><a id="powerRateSource" class="hidden" target="_blank" rel="noopener">Rate source</a>
-        <button id="powerRateEdit" class="btn" type="button" disabled>Edit rate</button>
-        <form id="powerRateForm" class="hidden">
-          <label for="powerRateInput">USD/kWh</label><input id="powerRateInput" type="number" min="0.0001" max="10" step="any" required>
-          <button id="powerRateSave" class="btn" type="submit">Save</button><button id="powerRateCancel" class="btn" type="button">Cancel</button>
-          <span id="powerRateError" role="alert"></span>
-        </form>
-      </div>
-      <h2>Live power</h2>
-      <div class="power-live"><strong id="powerWatts">—</strong><span id="powerHourly">—/h at this draw</span><span id="powerUptime"></span></div>
-      <canvas id="powerHist" role="img" aria-label="Power over the last five minutes" aria-describedby="powerChartSummary"></canvas>
-      <span id="powerChartSummary" class="sr-only">Waiting for readings.</span>
-      <div class="power-legend"><span><i style="background:var(--power-gpu)"></i>GPU</span><span><i style="background:var(--power-cpu)"></i>CPU</span><span><i style="background:var(--power-base)"></i>Baseline (estimate)</span></div>
-      <div id="powerSources" class="power-sources"></div>
-    </section>
     <section id="listView" aria-labelledby="servicesHeading">
       <div class="services-head"><h2 id="servicesHeading">Services</h2><div class="spacer"></div>
         <button id="refreshBtn" class="btn" type="button">Refresh</button>
@@ -3702,200 +3641,6 @@ let refreshActivity = () => {};
   apply();
 })();
 
-/* ---- Power / efficiency panel -----------------------------------------
-   Permanent cost-first summary. Values update in place, so polling never
-   recreates the rate form or steals its focus. Projections use the measured
-   lifetime average, never the instantaneous draw: the month estimate runs
-   that daily average across the days in the current month. The month total
-   is the energy the monitor has recorded since the 1st, so it resets monthly. */
-function powerViewModel(data) {
-  const d = data || {}, lt = d.lifetime || {}, mo = d.month || {}, rate = d.rate || {};
-  const valid = (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0;
-  const price = valid(rate.usdPerKwh) ? rate.usdPerKwh : null;
-  const average = valid(lt.avgW) && typeof lt.hours === 'number' && Number.isFinite(lt.hours) && lt.hours > 0 ? lt.avgW : null;
-  const daily = price !== null && average !== null ? average / 1000 * 24 * price : null;
-  const monthAnchor = Number.isFinite(mo.sinceMs) ? new Date(mo.sinceMs) : new Date();
-  const monthDays = new Date(monthAnchor.getFullYear(), monthAnchor.getMonth() + 1, 0).getDate();
-  return {
-    cost: price !== null && valid(lt.kwh) ? lt.kwh * price : null,
-    monthCost: price !== null && valid(mo.kwh) ? mo.kwh * price : null,
-    daily, monthly: daily === null ? null : daily * monthDays,
-    watts: valid(d.totalW) ? d.totalW : null,
-    hourly: price !== null && valid(d.totalW) ? d.totalW / 1000 * price : null
-  };
-}
-(function () {
-  const el = (id) => document.getElementById(id);
-  const canvas = el('powerHist'), form = el('powerRateForm'), input = el('powerRateInput');
-  let data = null, timer = null, inFlight = false, editing = false, saving = false, failed = false, lastSuccess = null;
-  let rateRevision = 0, reloadRequested = false;
-  const money = (v) => v === null ? '—' : '$' + (v > 0 && v < .01 ? v.toFixed(4) : v.toFixed(2));
-  const watts = (v) => v === null ? '—' : v >= 1000 ? (v / 1000).toFixed(2) + ' kW' : Math.round(v) + ' W';
-  const duration = (seconds) => {
-    const minutes = Math.floor(seconds / 60), days = Math.floor(minutes / 1440), hours = Math.floor(minutes % 1440 / 60);
-    return (days ? days + 'd ' : '') + hours + 'h ' + minutes % 60 + 'm';
-  };
-
-  function drawChart() {
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    const w = canvas.clientWidth || 400, h = 130, dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
-    ctx.scale(dpr, dpr);
-    const colors = getComputedStyle(document.body);
-    const css = (name) => colors.getPropertyValue(name).trim();
-    const left = 48, right = w - 10, top = 18, bottom = h - 24;
-    const all = data && Array.isArray(data.samples) ? data.samples : [];
-    const end = data && Number.isFinite(Date.parse(data.generatedAt)) ? Date.parse(data.generatedAt) : Date.now();
-    const start = end - 300000;
-    const samples = all.filter(v => Number.isFinite(v.t) && v.t >= start && v.t <= end);
-    const ceiling = Math.max(100, Math.ceil(Math.max(0, ...samples.map(v => v.total || 0)) / 100) * 100);
-    const y = v => bottom - Math.max(0, v) / ceiling * (bottom - top);
-    ctx.font = '12px system-ui';
-    ctx.fillStyle = css('--muted');
-    ctx.fillText('W', 0, 12);
-    ctx.textAlign = 'right';
-    for (const value of [0, ceiling / 2, ceiling]) {
-      ctx.fillText(String(Math.round(value)), left - 8, y(value) + 4);
-      ctx.strokeStyle = css('--line');
-      ctx.beginPath(); ctx.moveTo(left, y(value)); ctx.lineTo(right, y(value)); ctx.stroke();
-    }
-    const width = Math.max(1, (right - left) / 60 - 1);
-    ctx.save(); ctx.beginPath(); ctx.rect(left, top, Math.max(0, right - left), bottom - top); ctx.clip();
-    for (const sample of samples) {
-      const x = left + (sample.t - start) / 300000 * (right - left);
-      let sum = 0;
-      for (const [key, color] of [['base','--power-base'],['cpu','--power-cpu'],['gpu','--power-gpu']]) {
-        const v = Math.max(0, Number(sample[key]) || 0);
-        ctx.fillStyle = css(color);
-        if (v > 0) ctx.fillRect(x - width, y(sum + v), width, y(sum) - y(sum + v));
-        sum += v;
-      }
-    }
-    ctx.restore(); ctx.fillStyle = css('--muted');
-    ctx.textAlign = 'left'; ctx.fillText('−5 min', left, h - 4);
-    ctx.textAlign = 'right'; ctx.fillText(failed ? 'Last reading' : 'Now', right, h - 4);
-    if (!samples.length) {
-      ctx.textAlign = 'center'; ctx.fillText('Waiting for history', (left + right) / 2, (top + bottom) / 2);
-    }
-    const latest = samples[samples.length - 1];
-    el('powerChartSummary').textContent = latest ? 'Last five minutes of power. Latest sample: GPU ' + watts(latest.gpu) + ', CPU ' + watts(latest.cpu) + ', baseline estimate ' + watts(latest.base) + '.' : 'No power history available yet.';
-  }
-
-  function renderPower() {
-    const v = powerViewModel(data), lt = data && data.lifetime || {}, mo = data && data.month || {}, rate = data && data.rate || {};
-    el('powerStatus').textContent = failed ? (data ? 'Power readings are stale · last received ' + new Date(lastSuccess).toLocaleTimeString() + '. Retrying…' : 'Power readings unavailable. Retrying…') : data ? '' : 'Loading power readings…';
-    el('powerCost').textContent = money(v.cost);
-    const monthStart = Number.isFinite(mo.sinceMs) ? new Date(mo.sinceMs) : null;
-    const monthSince = monthStart ? 'Since ' + monthStart.toLocaleDateString([], {month:'short',day:'numeric'}) : 'Since the 1st';
-    const monthSinceTitle = monthStart ? monthStart.toLocaleString() : '';
-    el('powerMonthCost').textContent = money(v.monthCost);
-    el('powerMonthSince').textContent = monthSince;
-    el('powerMonthSince').title = monthSinceTitle;
-    el('compactMonthCost').textContent = money(v.monthCost);
-    el('compactMonthSince').textContent = monthSince;
-    el('compactMonthSince').title = monthSinceTitle;
-    el('compactWatts').textContent = watts(v.watts);
-    el('compactHourly').textContent = money(v.hourly) + '/h at this draw';
-    el('compactPowerStatus').textContent = failed ? (data ? 'Power readings stale · retrying…' : 'Power readings unavailable · retrying…') : data ? (v.watts === null || v.monthCost === null ? 'Some power readings unavailable' : '') : 'Loading power readings…';
-    const lifetimeStart = Number.isFinite(lt.sinceMs) ? new Date(lt.sinceMs) : null;
-    el('powerSince').textContent = (lifetimeStart ? 'Since ' + lifetimeStart.toLocaleDateString([], { year:'numeric', month:'short', day:'numeric' }) : 'Since monitoring began') + (Number.isFinite(lt.kwh) ? ' · ' + lt.kwh.toFixed(3) + ' kWh' : '');
-    el('powerSince').title = lifetimeStart ? lifetimeStart.toLocaleString() : '';
-    el('powerProjection').textContent = money(v.monthly);
-    el('powerDaily').textContent = v.daily === null ? 'Waiting for a monitored average' : money(v.daily) + '/day at the monitored average';
-    el('powerWatts').textContent = watts(v.watts);
-    el('powerHourly').textContent = money(v.hourly) + '/h at this draw';
-    el('powerUptime').textContent = data && Number.isFinite(data.uptimeS) ? 'Up ' + duration(data.uptimeS) : '';
-    el('powerRateValue').textContent = Number.isFinite(rate.usdPerKwh) ? '$' + rate.usdPerKwh + '/kWh' : '—';
-    el('powerRateValue').title = rate.label || '';
-    el('powerRateEdit').disabled = !data;
-    const source = el('powerRateSource');
-    const safeSource = typeof rate.source === 'string' && /^https?:\/\//i.test(rate.source);
-    source.classList.toggle('hidden', !safeSource);
-    if (safeSource) source.href = rate.source;
-    const list = el('powerSources');
-    list.replaceChildren();
-    for (const src of data && data.sources || []) {
-      const missing = src.w === null || !Number.isFinite(src.w);
-      const row = document.createElement('div'); row.className = 'power-source' + (missing ? ' unavailable' : '');
-      const name = document.createElement('span'); name.className = 'source-name';
-      name.textContent = src.kind === 'baseline' && !/estimate/i.test(src.name) ? src.name + ' (estimate)' : src.name;
-      const value = document.createElement('span'); value.className = 'source-value';
-      value.textContent = missing ? src.note || 'Unavailable' : watts(src.w);
-      if (src.energyJSinceBoot) row.title = (src.energyJSinceBoot / 3.6e6).toFixed(3) + ' kWh since host boot';
-      row.append(name, value); list.appendChild(row);
-    }
-    drawChart();
-  }
-
-  function schedule() {
-    clearTimeout(timer);
-    if (document.visibilityState !== 'hidden') timer = setTimeout(loadPower, 5000);
-  }
-  async function loadPower(force = false) {
-    if (inFlight) { if (force) reloadRequested = true; return; }
-    inFlight = true;
-    const revision = rateRevision;
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
-    try {
-      const response = await fetch('/api/power', { cache:'no-store', signal:controller.signal });
-      if (!response.ok) throw new Error('HTTP ' + response.status);
-      const next = await response.json();
-      if (!next || !next.rate || !next.lifetime) throw new Error('Invalid power readings');
-      if (revision === rateRevision) { data = next; failed = false; lastSuccess = Date.now(); }
-    } catch (e) { failed = true; }
-    finally {
-      clearTimeout(timeout); inFlight = false;
-      renderPower();
-      if (reloadRequested && document.visibilityState !== 'hidden') { reloadRequested = false; loadPower(); }
-      else schedule();
-    }
-  }
-  function finishEdit() {
-    editing = false; form.classList.add('hidden'); el('powerRateEdit').classList.remove('hidden');
-    el('powerRateError').textContent = ''; el('powerRateEdit').focus();
-  }
-  el('powerRateEdit').addEventListener('click', () => {
-    editing = true; input.value = data.rate.usdPerKwh;
-    form.classList.remove('hidden'); el('powerRateEdit').classList.add('hidden');
-    input.focus(); input.select();
-  });
-  el('powerRateCancel').addEventListener('click', () => { if (!saving) finishEdit(); });
-  input.addEventListener('keydown', e => { if (e.key === 'Escape' && !saving) { e.stopPropagation(); finishEdit(); } });
-  form.addEventListener('submit', async e => {
-    e.preventDefault();
-    if (saving || !editing) return;
-    const value = Number(input.value);
-    if (!Number.isFinite(value) || value < .0001 || value > 10) {
-      el('powerRateError').textContent = 'Enter a rate between $0.0001 and $10 per kWh.'; return;
-    }
-    saving = true; el('powerRateSave').disabled = true; el('powerRateCancel').disabled = true;
-    el('powerRateError').textContent = '';
-    const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 10000);
-    try {
-      const response = await fetch('/api/power', { method:'PUT', signal:controller.signal, headers:{'Content-Type':'application/json'}, body:JSON.stringify({rate:{usdPerKwh:value}}) });
-      if (!response.ok) throw new Error('HTTP ' + response.status);
-      rateRevision++;
-      if (data) data = {...data, rate:{...data.rate, usdPerKwh:value}};
-      renderPower();
-      finishEdit();
-      await loadPower(true);
-    } catch (error) {
-      el('powerRateError').textContent = 'Could not save the rate. Your edit is preserved; try again.';
-    } finally {
-      clearTimeout(timeout); saving = false; el('powerRateSave').disabled = false; el('powerRateCancel').disabled = false;
-    }
-  });
-  document.addEventListener('visibilitychange', () => {
-    clearTimeout(timer);
-    if (document.visibilityState === 'visible') loadPower();
-  });
-  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(drawChart).observe(canvas);
-  if (typeof MutationObserver !== 'undefined') new MutationObserver(drawChart).observe(document.body, {attributes:true, attributeFilter:['style']});
-  renderPower();
-  if (document.visibilityState !== 'hidden') loadPower();
-})();
 </script>
 </body>
 </html>

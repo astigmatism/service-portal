@@ -116,7 +116,7 @@ const json = (r) => JSON.parse(r.body);
       PORT: String(port),
       DATA_DIR: dataDir,
       DOCKER_SOCKET: sockPath,
-      SELF_NAME: 'test', POWER_SAMPLER: 'off',
+      SELF_NAME: 'test',
     },
     stdio: ['ignore', 'pipe', 'pipe']
   });

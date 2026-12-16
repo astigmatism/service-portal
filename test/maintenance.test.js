@@ -260,7 +260,7 @@ test('project updates are validated, detached, monitored, and persisted', async 
       PORT: String(port),
       DATA_DIR: dataDir,
       DOCKER_SOCKET: socketPath,
-      SELF_NAME: 'portal', POWER_SAMPLER: 'off',
+      SELF_NAME: 'portal',
       PORTAL_TITLE: 'Maintenance Test',
       SERVICE_LABELS: JSON.stringify({
         ...JSON.parse(fs.readFileSync(path.join(ROOT, 'labels.json'), 'utf8')),

@@ -1,10 +1,8 @@
 FROM node:20-trixie-slim
 # The portal image doubles as the default runner environment for project
-# update scripts (git, docker CLI + compose) and as the image for the power
-# monitor's host sampler, which runs the GPU host's nvidia-smi. nvidia-smi is
-# a glibc binary, so the base must be glibc-based — alpine (musl) cannot
-# execute it. wget stays available because deployment update scripts that
-# run in this image use it (busybox provided it on the old alpine base).
+# update scripts, so it carries git, the docker CLI and compose, plus wget.
+# The glibc base is kept for that runner environment; deployment update
+# scripts and any host tooling they invoke expect glibc binaries.
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
@@ -18,10 +16,10 @@ RUN set -eux; \
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && chmod -R a+rX node_modules
-COPY server.js system-metrics.js power-monitor.js wallpaper-images.js index.html labels.json star.svg ./
+COPY server.js system-metrics.js wallpaper-images.js index.html labels.json star.svg ./
 # Release archives may be extracted with a restrictive umask. Keep the files
 # readable when a deployment runs the container as a non-root UID.
-RUN chmod 644 package*.json server.js system-metrics.js power-monitor.js wallpaper-images.js index.html labels.json star.svg
+RUN chmod 644 package*.json server.js system-metrics.js wallpaper-images.js index.html labels.json star.svg
 ENV PORT=80 DOCKER_SOCKET=/var/run/docker.sock DATA_DIR=/data
 EXPOSE 80
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \

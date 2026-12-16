@@ -68,18 +68,17 @@ test('only the LAN interface and whole disk counters contribute',()=>{
   assert.deepEqual(memory('MemTotal: 100 kB\nMemAvailable: 40 kB\nSwapTotal: 8 kB\nSwapFree: 4 kB'),
     {total:102400,used:61440,swapTotal:8192,swapUsed:4096});
 });
-test('stale snapshots fail closed and estimates never become measured watts',t=>{
+test('stale snapshots fail closed',t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'portal-metrics-'));
   const file=path.join(dir,'sample');
   t.after(()=>{fs.unlinkSync(file);fs.rmdirSync(dir);});
   const write=age=>fs.writeFileSync(file,JSON.stringify({schema:SCHEMA,t:Date.now()-age}));
-  const power={sources:[{kind:'baseline',w:40},{kind:'gpu',w:25},{kind:'cpu',w:null}]};
   write(0);
-  assert.equal(latest(power,file).gpuWatts,25);
-  assert.equal(latest(power,file).cpuWatts,null);
-  assert.deepEqual(latest(power,file).gpus,[]);
-  power.gpus=[{id:'1111111111111111',watts:10},{id:'2222222222222222',watts:15}];
-  assert.deepEqual(latest(power,file).gpus,power.gpus);
+  const sample=latest(file);
+  assert.equal(sample.schema,SCHEMA);
+  assert.ok(Number.isFinite(sample.t));
+  // The power monitor is gone, so no reading is derived from a snapshot.
+  for (const key of ['cpuWatts','gpuWatts','gpus']) assert.ok(!(key in sample),key+' is not reported');
   write(10000);
-  assert.equal(latest(power,file),null);
+  assert.equal(latest(file),null);
 });

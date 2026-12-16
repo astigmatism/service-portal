@@ -6,7 +6,6 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { createWallpaperImages, serveImage, attachmentDisposition } = require('./wallpaper-images');
-const { createPowerMonitor } = require('./power-monitor');
 const systemMetrics = require('./system-metrics');
 
 const PORT = parseInt(process.env.PORT || '80', 10);
@@ -109,11 +108,6 @@ const MAX_IMAGE_BYTES = 1073741824; // 1 GB, matches the client input cap
 const WALLPAPER_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_JOB_LOG_BYTES = 131072;
 const ACTIVE_JOB_STATES = new Set(['queued', 'running']);
-// Power metering (see the /api/power section near the bottom): the portal
-// measures the host it is deployed on (power-monitor.js); the electricity
-// rate and baseline wattage are persisted in <DATA_DIR>/power.json.
-const POWER_FILE = path.join(DATA_DIR, 'power.json');
-const POWER_STATE_FILE = path.join(DATA_DIR, 'power-state.json');
 const UPDATE_LABELS = {
   enabled: 'io.service-portal.update.enabled',
   script: 'io.service-portal.update.script',
@@ -1612,74 +1606,6 @@ function toService(c, capability, job, lifecycle) {
   };
 }
 
-// ---- Power metering (local host) ------------------------------------------
-// The portal measures the machine it is deployed on. power-monitor.js
-// reports CPU (Intel RAPL) and NVIDIA GPU power through a host sampler
-// container it runs over the docker socket, plus a configurable baseline for
-// the unmeasured hardware, and integrates energy between 5 s ticks with
-// persistent state. The
-// electricity rate and baseline wattage live in <DATA_DIR>/power.json so
-// they survive recreation; missing or invalid fields fall back to the
-// defaults (the local SnoPUD residential rate from the 2026 rate book).
-const POWER_RATE_DEFAULT = {
-  usdPerKwh: 0.10613,
-  label: 'SnoPUD residential (10.613\u00a2/kWh)',
-  source: 'https://www.snopud.com/account/about-my-bill/rates/electric/',
-};
-const POWER_BASELINE_DEFAULT = 50;
-
-function readPowerConfig() {
-  let raw = null;
-  try {
-    raw = JSON.parse(fs.readFileSync(POWER_FILE, 'utf8'));
-  } catch (err) {
-    if (err.code !== 'ENOENT') console.error('could not read power config: ' + err.message);
-  }
-  return sanitizePowerConfig(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {});
-}
-
-function savePowerConfig(cfg) {
-  try {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    atomicWriteFileSync(POWER_FILE, JSON.stringify(cfg, null, 2) + '\n');
-  } catch (err) {
-    console.error('could not save power config: ' + err.message);
-  }
-}
-
-function sanitizePowerConfig(raw) {
-  const rate = raw.rate && typeof raw.rate === 'object' && !Array.isArray(raw.rate) ? raw.rate : {};
-  const usdPerKwh = Number(rate.usdPerKwh);
-  const baselineW = Number(raw.baseline_w);
-  return {
-    rate: {
-      usdPerKwh: Number.isFinite(usdPerKwh) && usdPerKwh > 0 && usdPerKwh <= 10
-        ? Math.round(usdPerKwh * 1e6) / 1e6
-        : POWER_RATE_DEFAULT.usdPerKwh,
-      label: typeof rate.label === 'string' && rate.label.trim()
-        ? rate.label.trim().slice(0, 120) : POWER_RATE_DEFAULT.label,
-      source: typeof rate.source === 'string' ? rate.source.slice(0, 512) : POWER_RATE_DEFAULT.source,
-    },
-    baseline_w: Number.isFinite(baselineW) && baselineW >= 0 && baselineW <= 1000
-      ? Math.round(baselineW * 10) / 10
-      : POWER_BASELINE_DEFAULT,
-  };
-}
-
-const powerMonitor = createPowerMonitor({
-  liveGpu: fs.existsSync('/run/portal-metrics'),
-  stateFile: POWER_STATE_FILE,
-  baselineW: POWER_BASELINE_DEFAULT,
-  selfName: process.env.SELF_NAME || '',
-  // POWER_SAMPLER=off: no sampler container (CPU/GPU are not measured).
-  sampler: !/^(0|off|false|no)$/i.test(process.env.POWER_SAMPLER || ''),
-  dockerJson: dockerJsonRequest,
-  dockerLogs: (pathname) => dockerRawRequest('GET', pathname, { timeoutMs: 5000 })
-    .then((response) => decodeDockerLogs(response.body)),
-  log: (msg) => console.error(msg),
-});
-powerMonitor.setBaseline(readPowerConfig().baseline_w);
-
 const server = http.createServer((req, res) => {
   let pathname;
   let searchParams;
@@ -1699,7 +1625,7 @@ const server = http.createServer((req, res) => {
     }
     let current;
     try {
-      current = systemMetrics.latest(powerMonitor.snapshot());
+      current = systemMetrics.latest();
     } catch { /* optional sampler may be starting or disabled */ }
     if (!current) return sendJson(res, 503, { error: 'host readings unavailable' });
     return sendJson(res, 200, current);
@@ -1785,73 +1711,6 @@ const server = http.createServer((req, res) => {
       return;
     }
     sendJson(res, 200, { generatedAt: new Date().toISOString(), events: activityEvents() });
-    return;
-  }
-
-  /* ---- power / efficiency (this host) ---------------------------------------
-     GET  /api/power           the electricity rate plus a snapshot of the
-                              local power monitor: live wattage per source
-                              (RAPL / GPUs / baseline), the 5-minute sample
-                              window, the integrated lifetime energy since
-                              monitoring began on this host, and the energy of
-                              the current month (reset on the 1st)
-     PUT  /api/power           update the rate and/or the baseline wattage
-                              ({rate, baseline_w}); partial bodies merge
-                              with the stored config, sanitized (see
-                              sanitizePowerConfig) */
-  if (pathname === '/api/power') {
-    if (req.method === 'GET') {
-      const cfg = readPowerConfig();
-      const snap = powerMonitor.snapshot();
-      sendJson(res, 200, {
-        generatedAt: new Date().toISOString(),
-        rate: cfg.rate,
-        baselineW: cfg.baseline_w,
-        uptimeS: snap.uptimeS,
-        totalW: snap.totalW,
-        cpuAvailable: snap.cpuAvailable,
-        gpuAvailable: snap.gpuAvailable,
-        sources: snap.sources,
-        lifetime: {
-          j: snap.lifetime.j,
-          kwh: snap.lifetime.kwh,
-          usd: snap.lifetime.kwh * cfg.rate.usdPerKwh,
-          sinceMs: snap.lifetime.sinceMs,
-          hours: snap.lifetime.hours,
-          avgW: snap.lifetime.avgW,
-        },
-        month: {
-          j: snap.month.j,
-          kwh: snap.month.kwh,
-          usd: snap.month.kwh * cfg.rate.usdPerKwh,
-          sinceMs: snap.month.sinceMs,
-        },
-        samples: snap.samples,
-      });
-      return;
-    }
-    if (req.method === 'PUT') {
-      readBody(req, 16384)
-        .then((buf) => {
-          let raw;
-          try { raw = JSON.parse(buf.toString('utf8')); } catch { throw new Error('invalid JSON body'); }
-          if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error('invalid power config body');
-          return withStateLock(() => {
-            const stored = readPowerConfig();
-            const merged = { rate: stored.rate, baseline_w: stored.baseline_w };
-            if (raw.rate !== undefined) merged.rate = raw.rate;
-            if (raw.baseline_w !== undefined) merged.baseline_w = raw.baseline_w;
-            const cfg = sanitizePowerConfig(merged);
-            savePowerConfig(cfg);
-            powerMonitor.setBaseline(cfg.baseline_w);
-            return cfg;
-          });
-        })
-        .then((cfg) => sendJson(res, 200, { ok: true, power: cfg }))
-        .catch((err) => sendJson(res, 400, { error: err.message }));
-      return;
-    }
-    sendJson(res, 405, { error: 'method not allowed' });
     return;
   }
 
@@ -2539,5 +2398,4 @@ const server = http.createServer((req, res) => {
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log('service-portal listening on :' + PORT);
-  powerMonitor.start();
 });

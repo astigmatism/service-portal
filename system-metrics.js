@@ -212,15 +212,10 @@ function run() {
   },1000);
 }
 
-function latest(power, source=file) {
+function latest(source = file) {
   const s = JSON.parse(read(source));
   if (s.schema !== SCHEMA || !Number.isFinite(s.t) || Math.abs(Date.now()-s.t)>5000) return null;
-  const watts = kind => {
-    const values = power.sources.filter(d=>d.kind===kind && Number.isFinite(d.w)).map(d=>d.w);
-    return values.length ? Math.round(values.reduce((a,b)=>a+b,0)*10)/10 : null;
-  };
-  // Keep measured component watts distinct from the configured baseline.
-  return {...s,cpuWatts:watts('rapl'),gpuWatts:watts('gpu'),gpus:power.gpus || []};
+  return {...s};
 }
 
 if (require.main === module) run();

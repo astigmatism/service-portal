@@ -84,7 +84,7 @@ function startServer() {
 
 function startServerOn(port) {
   serverProcess = spawn(process.execPath, [path.join(ROOT, 'server.js')], {
-    env: { ...process.env, PORT: String(port), DATA_DIR, SELF_NAME: 'test', POWER_SAMPLER: 'off' },
+    env: { ...process.env, PORT: String(port), DATA_DIR, SELF_NAME: 'test' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let out = '';

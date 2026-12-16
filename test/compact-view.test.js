@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const html = fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
-const script = html.slice(html.indexOf('/* ---- Compact view sizing'),html.indexOf('/* ---- Power / efficiency'));
+const script = html.slice(html.indexOf('/* ---- Compact view sizing'),html.indexOf('</script>'));
 function boot(stored={},failStorage=false){
   const store = new Map(Object.entries(stored)), elements=new Map(), events={};
   const sandbox={innerWidth:1920,innerHeight:1080,

@@ -1,9 +1,9 @@
 # Service Portal
 
 A lightweight Docker container that acts as a **gateway/portal to every container
-on the host**. Open the portal in a browser (plain port 80) for estimated running costs,
-live power readings, and an alphabetical service list. Click a service name to open
-its configured URL or preferred published port in a new tab.
+on the host**. Open the portal in a browser (plain port 80) for an alphabetical
+service list. Click a service name to open its configured URL or preferred
+published port in a new tab.
 
 New containers appear automatically unless explicitly hidden — the portal re-queries Docker
 on every request. No reconfiguration, no restart for discovery.
@@ -15,16 +15,10 @@ on every request. No reconfiguration, no restart for discovery.
 - The container mounts the **host Docker socket** read-write and calls the Docker Engine REST
   API (`GET /containers/json?all=1`) over the Unix socket on every `/api/services` request,
   so the UI is always a live view of the host.
-- Single-page UI (vanilla HTML/CSS/JS, dark theme): a compact Glass page with
-  the estimated cost of the current month at the monitored average (that daily
-  average run across the days in the month), the cost recorded this month
-  (since midnight on the 1st, so it resets monthly and starts month to month),
-  the estimated cost to date, live watts, five-minute GPU/CPU/baseline
-  history, and every available hardware reading. The three summary figures share
-  one size and read left to right: projection, this month, to date. Costs
-  use recorded energy and the **current** electricity rate; they are estimates, not
-  bills paid, and changing the rate recalculates the total. Monitoring does not cover
-  time before installation. Power refreshes every five seconds while the page is visible.
+- Single-page UI (vanilla HTML/CSS/JS, dark theme): a compact Glass page listing
+  every available service with its state, plus the Appearance and Activity
+  dialogs. Power and cost figures were removed — see
+  [Deprecated features](#deprecated-features).
 - The controls stay in the left half only at viewport widths of at least **1440 CSS
   pixels** and aspect ratios of at least **4:3**. Portrait and narrower windows use
   the available width, capped at **880px**, with wallpaper visible beside and below.
@@ -36,14 +30,14 @@ on every request. No reconfiguration, no restart for discovery.
   resizing keeps it within reach without resetting edits. Wallpaper positions remain
   adjustable per browser.
 - The corner button switches between regular and **compact view**. Compact keeps
-  current power, hourly cost and this month's cost above an alphabetical list
-  of linked services, including unhealthy or stopped services with explicit states.
+  an alphabetical list of linked services, including unhealthy or stopped
+  services with explicit states.
   The compact header retains the wallpaper slot picker and shuffle button in the
   same place as regular view (compact form: no "Wallpaper:" label or icon, slot
   name truncated with the full name in the dropdown and tooltip); the Appearance
   and Activity header buttons are hidden.
   Drag the right, bottom or bottom-right grip to resize; the service list scrolls
-  while metrics stay visible. Grips support arrow keys (10px, Shift 1px) and Home
+  inside the resized frame. Grips support arrow keys (10px, Shift 1px) and Home
   restores the 360px-wide, content-height default. Minimum size is 280 × 250px,
   constrained by the viewport. Mode and size are saved per browser (`sp-compact-view`,
   `sp-compact-size`); temporary viewport clamps do not discard your preferred size.
@@ -83,19 +77,31 @@ For a trusted LAN, enable the optional `compose.metrics.yaml` overlay alongside 
 
 `GET /api/system` serves a single read-only JSON sample with schema `service-portal.system.v1`. It returns 503 while the sampler is unavailable or more than five seconds behind. It returns 405 on other methods. The API is readable on the same network as the portal. It does not expose process lists, logins or command execution.
 
-The unprivileged sampler uses Linux host networking to measure exactly the interface carrying the selected address. It has no Docker socket, added capabilities or HTTP listener. It replaces one JSON file in a 1 MiB RAM volume every second. Only the sampler can write it. The portal adds measured CPU and GPU watts when available. Estimated baseline power is excluded.
+The unprivileged sampler uses Linux host networking to measure exactly the interface carrying the selected address. It has no Docker socket, added capabilities or HTTP listener. It replaces one JSON file in a 1 MiB RAM volume every second. Only the sampler can write it.
 
-The sample contains the host name, IPv4 address, UTC milliseconds, CPU percentages and logical cores, load averages, RAM and swap in bytes, uptime in seconds, LAN and whole-disk rates in bytes per second, available hardware temperatures in degrees Celsius, and optional component watts. Missing values are null or absent.
+The sample contains the host name, IPv4 address, UTC milliseconds, CPU percentages and logical cores, load averages, RAM and swap in bytes, uptime in seconds, LAN and whole-disk rates in bytes per second, and available hardware temperatures in degrees Celsius. Missing values are null or absent.
 
 The optional `disks` array gives each configured filesystem's `id`, `total`, `used` and `available` bytes. For the default `root` mount, verify that `stat -c %d / /etc/issue` prints the same device number twice. The sampler calls statfs on this single read-only bind mount without reading its contents. To monitor another local filesystem, bind a non-sensitive file on that filesystem read-only to `/run/portal-disks/<id>`. Use a unique lowercase name starting with a letter and containing only letters, digits, hyphens and underscores (up to 32 characters, 32 filesystems). Only configured IDs and totals reach clients. Omit the bind to disable that reading. Compare with `df -B1 --output=size,used,avail /`. Reserved blocks count toward neither used nor available space.
 
 Optional CPU fields include `cpuModel`, `physicalCores`, `coreMHz` and `coreTemperatures`. The maps use the same logical processor IDs as `cores`. The sampler reads current MHz and topology from `/proc/cpuinfo`, then matches Intel `coretemp` readings in °C by both package and physical core ID. Threads on one physical core share its sensor. Missing or ambiguous matches are omitted. The host-wide clock in Billboard is the mean of reported clocks.
 
-When the metrics volume is attached, the existing hardware power sampler reads all NVIDIA cards together about once per second. The portal keeps its five-second power chart and persistence interval. The `gpus` array gives each card's stable hashed ID, driver index, name, utilization percentage, temperature in °C, board watts, and used and total VRAM in bytes. Missing measurements are null. After five seconds without a fresh GPU reading the array is empty. The system sampler requires no additional GPU access. The existing `gpuWatts` value remains the sum of available card power readings.
-
 Every five seconds the sampler announces the literal schema name on IPv4 multicast group `239.255.74.72`, port `42836`, with a one-hop lifetime. The announcement carries no readings. A local client checks the fixed API on the sender at port 80 before offering the host. Reserve unique host names and keep the endpoint inside the home network.
 
-Set `SELF_NAME` to the portal container name for pinned deployments. The power sampler uses the running portal's image ID. If Docker cannot inspect the container during boot, the portal retries after five seconds. For missing GPU readings, check the GPU source note at `GET /api/power` and confirm that `GET /api/system` includes fresh cards. Deployments without `SELF_NAME` still use `service-portal:latest`.
+Set `SELF_NAME` to the portal container name for pinned deployments so the portal marks its own row. Deployments without `SELF_NAME` still use `service-portal:latest`.
+
+## Deprecated features
+
+**Power monitoring and cost estimation are gone.** Energy and spend are measured by a separate application and by a TP-Link smart meter, so the portal no longer samples the host for them. Removed:
+
+- the power monitor module and the ephemeral host sampler container it ran over the Docker socket (Intel RAPL CPU energy, `nvidia-smi` GPU power, and the flat baseline estimate for board, RAM and fans);
+- `GET /api/power` and `PUT /api/power`, the electricity-rate configuration and the editable USD/kWh rate;
+- the cost summary (month projection, month total and lifetime total), the live wattage readout, the five-minute GPU/CPU/baseline chart and the per-source power rows;
+- the compact view's "Power now" and "Cost this month" figures;
+- `cpuWatts`, `gpuWatts` and the per-card `gpus` array from `GET /api/system`. The system sampler and every other host reading are unchanged.
+
+`/data/power.json` and `/data/power-state.json` may still exist in the data volume from an earlier version. Nothing reads them; they are left in place.
+
+The recorded energy history is not migrated anywhere. Restore an older revision to read it again.
 
 ## Routes
 
@@ -393,7 +399,9 @@ events, persisted update-job events, ordering, log lookup, method guard), servic
 confirmation/polling, the update script's fail-closed command ordering, and update checks
 (runner construction, result parsing and sanitizing, timeouts, throttling, scheduling,
 persistence, leftover-runner cleanup, mutual exclusion with actions, the Activity
-announcement, the script's `check` mode, and the control's disabled/badged states).
+announcement, the script's `check` mode, and the control's disabled/badged states),
+plus a guard that fails if the deprecated power monitoring or cost estimation is
+reintroduced.
 
 ## Customization
 
@@ -605,7 +613,10 @@ service-portal/
 ├── package.json
 ├── package-lock.json
 ├── Dockerfile
+├── compose.yaml
+├── compose.metrics.yaml
 ├── server.js
+├── system-metrics.js
 ├── wallpaper-images.js
 ├── index.html
 ├── labels.json
