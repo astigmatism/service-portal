@@ -4,11 +4,11 @@
     "description": "Benchmark reports and job runner."
   },
   "billboard-app-1": {
-    "label": "Billboard",
+    "label": "Mission Control",
     "description": "Home network dashboard and control panel (https on 18760)."
   },
   "billboard-https-1": {
-    "label": "Billboard",
+    "label": "Mission Control",
     "description": "Home network dashboard and control panel (https on 18760)."
   },
   "local-ai-runtime": {
