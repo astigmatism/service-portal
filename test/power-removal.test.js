@@ -8,8 +8,8 @@
  * Power and cost are measured by a separate application and a TP-Link smart
  * meter, so the portal no longer samples the host for them. These checks fail
  * if any of it is reintroduced: the /api/power route, the power monitor
- * module, the panel and rate form in the page, or the power-derived fields
- * on GET /api/system.
+ * module, or the panel and rate form in the page. Measured components on
+ * GET /api/system are separate from the retired power monitor.
  */
 const assert = require('assert');
 const test = require('node:test');
@@ -83,7 +83,7 @@ test('the page carries no power panel, rate form or power fetch', () => {
   assert.ok(html.includes('#compactServiceStatus{'), 'its CSS rule stays');
 });
 
-test('/api/power is gone and /api/system reports no power-derived fields', async () => {
+test('/api/power is gone and /api/system needs the metrics overlay', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-power-removal-'));
   const port = await freePort();
   const proc = child.spawn(process.execPath, [path.join(ROOT, 'server.js')], {
@@ -108,16 +108,9 @@ test('/api/power is gone and /api/system reports no power-derived fields', async
     }
     assert.strictEqual((await call(port, 'GET', '/api/power-rate')).status, 404, 'no rate sub-route');
 
-    // Without the sampler volume the endpoint fails closed; either way it must
-    // not expose a watts or per-card block.
+    // Component readings alone must never stand in for a fresh host sample.
     const system = await call(port, 'GET', '/api/system');
-    assert.ok(system.status === 503 || system.status === 200, 'system endpoint answers, got ' + system.status);
-    if (system.status === 200) {
-      const sample = JSON.parse(system.body);
-      for (const key of ['cpuWatts', 'gpuWatts', 'gpus']) {
-        assert.ok(!(key in sample), '/api/system no longer reports ' + key);
-      }
-    }
+    assert.strictEqual(system.status, 503);
     assert.ok(!/power monitor/.test(out), 'the server logs no power monitor activity');
   } finally {
     proc.kill('SIGTERM');

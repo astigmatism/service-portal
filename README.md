@@ -87,17 +87,22 @@ Optional CPU fields include `cpuModel`, `physicalCores`, `coreMHz` and `coreTemp
 
 Every five seconds the sampler announces the literal schema name on IPv4 multicast group `239.255.74.72`, port `42836`, with a one-hop lifetime. The announcement carries no readings. A local client checks the fixed API on the sender at port 80 before offering the host. Reserve unique host names and keep the endpoint inside the home network.
 
-Set `SELF_NAME` to the portal container name for pinned deployments so the portal marks its own row. Deployments without `SELF_NAME` still use `service-portal:latest`.
+Set `SELF_NAME` to the portal container name for pinned deployments so the portal marks its own row. The optional component sampler uses the running portal's image ID. Without `SELF_NAME` it looks up the container by its Docker hostname.
+
+### Component readings for API clients
+
+With the metrics overlay mounted, `GET /api/system` also provides measured `cpuWatts` (Intel RAPL package counters), `gpuWatts` (sum of reported NVIDIA board watts) and `gpus` (per-card `id`, `index`, `name`, `utilization` in percent, `temperature` in °C, `watts`, and `used` and `total` VRAM in bytes). IDs use the original v1 hash of the card UUID. An unavailable measurement is null. An unavailable GPU feed produces an empty list. The base host readings remain available independently.
+
+The portal runs one disposable worker using the same image, with a read-only system file mount for package counters and NVIDIA utility support on compatible hosts. It runs as UID 0 to read the package counters, with all capabilities dropped, a read-only root filesystem, no network and no Docker socket. The worker sends readings through a pipe with Docker logging disabled. The portal keeps only the latest sample and discards stale values after five seconds. The worker exits if its portal stops. No energy totals, price settings or UI elements are involved.
 
 ## Deprecated features
 
 **Power monitoring and cost estimation are gone.** Energy and spend are measured by a separate application and by a TP-Link smart meter, so the portal no longer samples the host for them. Removed:
 
-- the power monitor module and the ephemeral host sampler container it ran over the Docker socket (Intel RAPL CPU energy, `nvidia-smi` GPU power, and the flat baseline estimate for board, RAM and fans);
+- the power monitor module, accumulated energy estimates and flat baseline for board, RAM and fans;
 - `GET /api/power` and `PUT /api/power`, the electricity-rate configuration and the editable USD/kWh rate;
 - the cost summary (month projection, month total and lifetime total), the live wattage readout, the five-minute GPU/CPU/baseline chart and the per-source power rows;
-- the compact view's "Power now" and "Cost this month" figures;
-- `cpuWatts`, `gpuWatts` and the per-card `gpus` array from `GET /api/system`. The system sampler and every other host reading are unchanged.
+- the compact view's "Power now" and "Cost this month" figures.
 
 `/data/power.json` and `/data/power-state.json` may still exist in the data volume from an earlier version. Nothing reads them; they are left in place.
 

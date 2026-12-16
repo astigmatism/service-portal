@@ -1606,6 +1606,14 @@ function toService(c, capability, job, lifecycle) {
   };
 }
 
+// Only deployments with the Linux metrics overlay collect device readings.
+// Start independently of HTTP requests, so clients never start Docker jobs.
+const components = fs.existsSync('/run/portal-metrics') ? require('./component-metrics').start({
+  socket: SOCKET,
+  selfName: SELF_NAME,
+  inspect: name => dockerJsonRequest('GET', '/containers/' + encodeURIComponent(name) + '/json', null, 5000),
+}) : null;
+
 const server = http.createServer((req, res) => {
   let pathname;
   let searchParams;
@@ -1628,6 +1636,7 @@ const server = http.createServer((req, res) => {
       current = systemMetrics.latest();
     } catch { /* optional sampler may be starting or disabled */ }
     if (!current) return sendJson(res, 503, { error: 'host readings unavailable' });
+    if (components) Object.assign(current, components.current());
     return sendJson(res, 200, current);
   }
 
@@ -2398,4 +2407,9 @@ const server = http.createServer((req, res) => {
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log('service-portal listening on :' + PORT);
+});
+
+if (components) process.once('SIGTERM', () => {
+  components.stop();
+  server.close(() => process.exit(0));
 });
