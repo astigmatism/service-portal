@@ -29,6 +29,14 @@ on every request. No reconfiguration, no restart for discovery.
   to recenter). Escape closes and restores focus. Reopening centers the dialog, and
   resizing keeps it within reach without resetting edits. Wallpaper positions remain
   adjustable per browser.
+- The controls panel itself is draggable: grab its header — the title-bar area in
+  regular **and** compact view — and drop it anywhere on screen. The location is
+  saved per browser (`sp-app-position`) and restored on load; clamping keeps the
+  panel fully in reach across viewport changes without discarding the stored
+  location. Focus the header and use arrow keys to move it (Shift for small
+  steps); Home restores the default anchored position. The saved location is
+  shared by both views, so switching views or resizing the compact frame never
+  moves the panel. Toasts and the wallpaper stay viewport-anchored.
 - The corner button switches between regular and **compact view**. Compact keeps
   an alphabetical list of linked services, including unhealthy or stopped
   services with explicit states.
@@ -41,6 +49,8 @@ on every request. No reconfiguration, no restart for discovery.
   restores the 360px-wide, content-height default. Minimum size is 280 × 250px,
   constrained by the viewport. Mode and size are saved per browser (`sp-compact-view`,
   `sp-compact-size`); temporary viewport clamps do not discard your preferred size.
+  The panel's location is saved likewise (`sp-app-position`) and shared with the
+  regular view — switching views keeps it where you put it.
   Return to regular view for service actions, full readings and the Appearance /
   Activity header buttons (the slot menu's "Name & manage slots…" still opens the
   Appearance dialog from compact view).
